@@ -7,6 +7,8 @@ The backend manages game state, scenario data, database persistence, and Airtabl
 For a high-level overview of CyberSim, see the CyberSim UI repository:
 https://github.com/cocitizen/CyberSim-UI
 
+System-wide decisions and planned work also live in CyberSim-UI. See its `docs/decisions.md` and `docs/cybersim-backlog.md`; component-specific Backend documentation remains in this repository.
+
 ## Architecture
 
 - Runtime: Node.js
