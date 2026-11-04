@@ -17,7 +17,10 @@ targets and the separate approvals required for live changes.
 - A separate, temporary private RDS test instance with independent credentials
   and synthetic data. Do not connect tests to production or change production
   database configuration.
-- An isolated Amplify test frontend. The requested test hostname is
+- An isolated Amplify test frontend; the owner is comfortable creating a
+  separate Amplify app for the experiment, so that is the proposed setup.
+  App creation and deployment remain part of explicit live-trial approval.
+  The requested test hostname is
   `lightsail.cybersim.app`; assign frontend and API hostnames explicitly before
   preparing DNS changes. Production frontend settings remain unchanged.
 - Expected load is usually one active game with at most about twelve concurrent

@@ -72,7 +72,7 @@ to test Lightsail as approval to change production.
 
 | Point | Concrete material to review | Authorized only after explicit approval |
 | --- | --- | --- |
-| A: isolated trial | Reviewed Terraform plan, cost estimate, test database setup, hostnames, Amplify branch settings, release digest, and acceptance procedure | Provision trial resources; enable peering only if required and reviewed; upload/deploy the test release and test frontend; create test DNS; migrate/seed the identified test database |
+| A: isolated trial | Reviewed Terraform plan, cost estimate, test database setup, hostnames, separate Amplify app/branch settings, release digest, and acceptance procedure | Provision trial resources; enable peering only if required and reviewed; create the test Amplify app; upload/deploy the test release and test frontend; create test DNS; migrate/seed the identified test database |
 | B: production preparation | Trial results, production resource plan, production release/schema comparison, backup and restore procedure, secrets arrangement, maintenance window | Prepare production Lightsail resources and narrowly scoped production RDS ingress; deliver production secrets; separately approved metadata checks/migrations only |
 | C: traffic cutover | Exact DNS/proxy changes, green readiness checks, compatible EB rollback release, operator checklist, timing and abort thresholds | Change production API routing and, if needed, deploy the reviewed frontend reconnect fix; run specifically approved synthetic production checks |
 | D: retirement | Observation results, ownership inventory, dependency/cost review, retained backup/recovery evidence, exact deletion list | Remove the old EB environment and its dedicated resources; separately tear down test resources |
@@ -97,7 +97,12 @@ trigger Amplify deployment. Prepare those actions for review first.
   affecting working production requires its own coordinated change approval.
 - [ ] Agree the proposed test names: **frontend `lightsail.cybersim.app`** and
   **API `api-lightsail.cybersim.app`**. Neither name is configured by this plan.
-  Use an independent Amplify test branch with branch-specific API settings.
+  The owner is comfortable creating a new Amplify app for the experiment. Use
+  a separate test app with its own branch, API URL, domain configuration, and
+  deployment controls; leave the production app unchanged. Reuse the existing
+  frontend build/rewrite conventions rather than inventing a new build pipeline.
+  Include app creation and its first deployment in approval A, not an implicit
+  side effect of connecting a repository or pushing a branch.
 - [ ] Load a synthetic test scenario under slug `lightsail`. On that frontend
   hostname, `REACT_APP_SCENARIO_SLUG=cso` does not override hostname selection.
   Use the existing scenario-revision mechanism where suitable; do not change
@@ -225,8 +230,9 @@ specifically scoped new database ingress rule, not broad wildcard permissions.
 
 After approval A, provision only reviewed trial resources, inspect bootstrap,
 deliver only test credentials, migrate/seed only test RDS, and deploy the pinned
-test release. Create the isolated Amplify frontend and reviewed test DNS. Allow
-only its required origins. Use production runtime mode with test configuration.
+test release. Create the separate Amplify test app/frontend and reviewed test
+DNS. Allow only its required origins. Use production runtime mode with test
+configuration.
 
 The following are **proposed acceptance targets**, not measurements or an
 accepted availability SLA. Capture connection transitions, errors, CPU/memory,
@@ -351,8 +357,8 @@ RDS and backups, VPC/subnets, shared peering, shared IAM/certificates/security
 groups, Amplify, production DNS, and recovery artifacts. Verify dependencies and
 billing afterward; stop paying for orphaned dedicated resources.
 
-Separately remove the temporary RDS/host, test-only DNS and Amplify branch after
-the owner decides whether to keep a small staging environment. Deletion needs
+Separately remove the temporary RDS/host, test-only DNS and separate Amplify test
+app after the owner decides whether to keep a small staging environment. Deletion needs
 its own reviewed plan; account for snapshots, unattached IPs, and retained data.
 Leave `infra/aws-elasticbeanstalk/` as documented historical IaC, never as the
 source of truth for the new production environment.
