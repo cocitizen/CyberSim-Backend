@@ -5,6 +5,11 @@ Lightsail evaluation alongside the working, manually managed Beanstalk system.
 No Lightsail Terraform configuration or deployment workflow has been implemented
 yet. Do not initialize this directory using the Beanstalk root's private files.
 
+The draft [migration plan](../../docs/aws-lightsail-migration-plan.md) covers the
+path from this preparation through isolated testing, production readiness,
+cutover/rollback, and eventual Beanstalk cleanup. It records proposed acceptance
+targets and the separate approvals required for live changes.
+
 ## Owner-reviewed scope — 2026-11-04
 
 - One modest Linux instance, Docker Compose, Caddy HTTPS, and the existing
@@ -37,10 +42,11 @@ operator SSH access, and separate test hostnames. Scope database ingress to the
 instance's private address and account for replacement. Preserve shared peering
 and all existing production resources.
 
-Next: implement isolated Terraform, repeatable bootstrap and release scripts,
-Compose/Caddy configuration, migrations/reconnect preparation, local validation,
-and an acceptance/cutover/rollback runbook. Keep implementation evidence here
-and track cross-repository status in `CyberSim-UI/docs/cybersim-backlog.md`.
+Next: complete the plan's phase 1 baseline/input inventory, then implement
+isolated Terraform, repeatable bootstrap and release scripts, Compose/Caddy,
+migrations/reconnect preparation, local validation, and the detailed operating
+runbook. Keep implementation evidence here and track cross-repository status in
+`CyberSim-UI/docs/cybersim-backlog.md`.
 
 No AWS applies, deployment, uploads, DNS changes, production migrations, traffic
 cutover, publication, or external communications are authorized. Prepare concrete

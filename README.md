@@ -306,6 +306,13 @@ See `docs/scenario-setup.md` for the full end-to-end setup checklist, including 
 
 See `docs/aws-elasticbeanstalk-deployment.md`.
 
+### Lightsail evaluation
+
+The draft [Lightsail migration plan](docs/aws-lightsail-migration-plan.md) covers
+isolated testing, production readiness, cutover/rollback, and eventual
+Beanstalk retirement. Working production remains on Beanstalk; no Lightsail
+deployment or cutover has been approved.
+
 ## Airtable & Scenario Management
 
 See `docs/airtable-handbook.md`.

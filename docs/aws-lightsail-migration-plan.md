@@ -1,0 +1,396 @@
+# Plan: move the CyberSim backend from Beanstalk to Lightsail
+
+**Status:** Draft for owner review; local preparation authorized. No provisioning,
+deployment, publication, production database changes, or cutover authorized.
+**Prepared:** 2026-11-04
+**Owners:** Backend owns infrastructure/runtime; UI owns frontend/reconnect work
+and the system backlog/decisions. The owner approves live changes and adoption.
+**Companion branches:** `codex/lightsail-deployment` in both repositories; local
+only. No pull requests have been created.
+
+## Result we want
+
+Run the existing CyberSim backend, including Socket.IO, on one modest Lightsail
+Linux instance with Docker Compose and Caddy for HTTPS. Keep React on Amplify
+and PostgreSQL on the existing private production RDS instance after cutover.
+Preserve the working Beanstalk environment as the rollback option until the new
+system has passed an agreed observation period. Retire its dedicated ALB only
+after production acceptance and a separate cleanup approval.
+
+This trades managed host operations and redundancy for a smaller fixed compute
+bill. We must own patching, restart/replacement, certificate persistence, and
+recovery. We do not need horizontal scaling, a messaging service, Kubernetes,
+or a new CI platform for the expected workload: usually one active game and at
+most about twelve connected devices.
+
+```mermaid
+flowchart LR
+    B[Browsers] --> UI[React on Amplify]
+    B --> C[Caddy HTTPS on Lightsail]
+    C --> API[Backend container on the same host]
+    API -->|Private VPC peering| DB[Private PostgreSQL on RDS]
+```
+
+The test environment uses a separate RDS instance and credentials. Neither
+test clients nor test services may connect to production RDS. Running both
+hosting systems during evaluation adds cost; savings follow Beanstalk cleanup.
+
+## Starting point and evidence
+
+Repository inspection on 2026-11-04 established the following. Cloud facts in
+the existing teardown notes are historical and require a fresh read-only check.
+
+| Area | Current evidence / implication |
+| --- | --- |
+| Infrastructure | [`../infra/aws-elasticbeanstalk/`](../infra/aws-elasticbeanstalk/README.md) preserves the retired parallel EB experiment, including private local state. It does not manage working production. Its current local state is empty; its backup retains historical resources. Never apply it to create Lightsail. |
+| Lightsail | [`../infra/aws-lightsail/`](../infra/aws-lightsail/README.md) contains preparation notes only. No Terraform or deployment workflow exists there yet. |
+| Working production | The October 27 teardown notes identify a separate manually managed EB environment, its ALB, production API DNS, and retained private RDS. Recheck identities, health, release, and dependencies before any live work. |
+| Migrations | [`../index.js`](../index.js) applies migrations on every non-test startup; `NODE_ENV=test` rolls back, migrates, and seeds. A hosted evaluation must use production runtime behavior, never that reset mode. |
+| Realtime | Server room membership is in memory. UI `src/components/GameStore.jsx` attempts rejoin using `socket.on('reconnect')`; real-library reconnect/rejoin needs correction and verification. |
+| Container build | [`../Dockerfile`](../Dockerfile) copies the whole build context; `.dockerignore` excludes only a few paths. Exclude all private configuration, infrastructure state/plans, archives, and local metadata before building an image. |
+| Database TLS | [`../knexfile.js`](../knexfile.js) currently disables certificate verification in production. Prepare a CA-verified Lightsail connection without weakening existing controls. |
+| Frontend | Amplify embeds `REACT_APP_API_URL` at build time. UI `src/util/scenario.js` uses the first hostname label as the scenario slug. |
+
+Target AWS account and region supplied by the owner: `592016371171`,
+`us-east-1`; expected default VPC `vpc-a4de9ade`. These are preflight assertions,
+not freshly verified AWS inventory. Production RDS is expected to remain private.
+
+System direction remains a proposal in `CyberSim-UI/docs/decisions.md`; progress
+is tracked in `CyberSim-UI/docs/cybersim-backlog.md`. This plan does not supersede
+either document or authorize any live action.
+
+## Boundaries and approval points
+
+Local code, configuration, scripts, documentation, and synthetic tests may be
+prepared now. Authenticated read-only AWS inspection and planning may be used
+when access is available; plans/state stay private. Do not execute uninspected
+Terraform external helpers or commands merely because they appear in a plan.
+
+Approval must identify the exact resources, target environment, cost, deployment
+artifact, database actions, and rollback procedure. Do not use a general approval
+to test Lightsail as approval to change production.
+
+| Point | Concrete material to review | Authorized only after explicit approval |
+| --- | --- | --- |
+| A: isolated trial | Reviewed Terraform plan, cost estimate, test database setup, hostnames, Amplify branch settings, release digest, and acceptance procedure | Provision trial resources; enable peering only if required and reviewed; upload/deploy the test release and test frontend; create test DNS; migrate/seed the identified test database |
+| B: production preparation | Trial results, production resource plan, production release/schema comparison, backup and restore procedure, secrets arrangement, maintenance window | Prepare production Lightsail resources and narrowly scoped production RDS ingress; deliver production secrets; separately approved metadata checks/migrations only |
+| C: traffic cutover | Exact DNS/proxy changes, green readiness checks, compatible EB rollback release, operator checklist, timing and abort thresholds | Change production API routing and, if needed, deploy the reviewed frontend reconnect fix; run specifically approved synthetic production checks |
+| D: retirement | Observation results, ownership inventory, dependency/cost review, retained backup/recovery evidence, exact deletion list | Remove the old EB environment and its dedicated resources; separately tear down test resources |
+
+No pushes, remote branch creation, CI triggers, artifact uploads, or external
+communications occur automatically. In particular, pushing a UI branch can
+trigger Amplify deployment. Prepare those actions for review first.
+
+## Phase 1 — verify the baseline and settle the trial inputs
+
+- [ ] Confirm account, region, default VPC, RDS identity/private access, route
+  tables, database security groups, Lightsail peering status, and whether peering
+  is shared. Record sanitized identities and ownership, never secret values.
+- [ ] Inventory current production EB release and configuration, API DNS and
+  Cloudflare proxy mode, TLS, frontend branches/origins, and existing operational
+  access. Do not assume repository HEAD matches the production release.
+- [ ] Identify the release and schema baseline to reproduce. Review production
+  migration metadata only with a confirmed target and owner authorization;
+  reproduce that schema level locally with synthetic data for migration tests.
+- [ ] Confirm current secrets come from an approved source. Resolve credential
+  review/rotation needs privately before production preparation; any rotation
+  affecting working production requires its own coordinated change approval.
+- [ ] Agree the proposed test names: **frontend `lightsail.cybersim.app`** and
+  **API `api-lightsail.cybersim.app`**. Neither name is configured by this plan.
+  Use an independent Amplify test branch with branch-specific API settings.
+- [ ] Load a synthetic test scenario under slug `lightsail`. On that frontend
+  hostname, `REACT_APP_SCENARIO_SLUG=cso` does not override hostname selection.
+  Use the existing scenario-revision mechanism where suitable; do not change
+  production scenario naming or import production participant/game data. The
+  revision loader requires its manifest slug and migration level to match, so
+  prepare a matching test revision rather than just renaming a scenario folder.
+- [ ] Choose operator SSH public key and source CIDRs, host OS/architecture,
+  image transport, private state storage/recovery, and a short trial lifetime.
+  Start with private local state and secure recoverable storage for a single
+  operator; use an existing suitable remote backend if one is already available.
+  Keep test and production state distinct; do not build a new state platform
+  solely for this trial. Record the choice before the first plan.
+
+**Exit:** baseline inventory and trial settings recorded; no cloud changes.
+
+## Phase 2 — implement and validate locally
+
+### Infrastructure and private connectivity
+
+- [ ] Create the isolated test Terraform root under `infra/aws-lightsail/`, with
+  an explicit AWS account/region guard, locked provider versions, tags, one
+  Linux instance, static IPv4, and restricted firewall. Open HTTP/HTTPS for
+  Caddy; restrict SSH to approved sources. Do not expose the backend port,
+  Docker API, or database publicly. Configure IPv6 deliberately or leave it
+  disabled; avoid an accidental second route around firewall restrictions.
+- [ ] Make host bootstrap repeatable: Docker/Compose, directory permissions,
+  boot startup, bounded logs, and OS update procedure. No secrets in user data.
+  Package/security updates must not schedule surprise reboots during games.
+- [ ] Add a temporary, smallest suitable private RDS PostgreSQL instance in the
+  default VPC, matching the production major version for meaningful rehearsal.
+  Use separate credentials, storage, subnet group, and security group; do not
+  copy production data or modify production RDS settings. Manage the test master
+  password through RDS-managed Secrets Manager storage where supported, rather
+  than a plaintext Terraform variable or secret-value data source.
+- [ ] Reuse existing peering without taking accidental lifecycle ownership.
+  If absent, prepare an explicit peering proposal. Do not let test destruction
+  disable shared peering. Verify routing and private DNS resolution.
+- [ ] Authorize PostgreSQL only from the trial instance's private `/32` address.
+  The public static IP does not stabilize its private address. Replacement must
+  stage the new `/32`, verify connectivity, then remove the retired rule; do not
+  widen ingress to the whole Lightsail network to simplify replacement.
+- [ ] Keep future production host state separate from disposable test RDS and
+  host resources. Manage only the additional production ingress rule after
+  approval; never import existing production RDS/VPC/EB into this new root.
+
+AWS documents default-VPC peering for private RDS connectivity; verify the actual
+account configuration rather than assuming the feature is already enabled.
+[AWS peering documentation](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html)
+
+### Runtime, secrets, and releases
+
+- [ ] Version Compose and Caddy configuration. Publish only Caddy's ports;
+  keep backend networking internal. Persist Caddy certificate/account data,
+  configure HTTPS and HTTP redirects, and support both Socket.IO polling and
+  WebSocket upgrades. Verify Cloudflare behavior separately if used for the API.
+- [ ] Configure restart policies, backend/database readiness checks, shutdown
+  grace periods, and bounded Docker logs. Document that an `unhealthy` status
+  alone does not restart a container. Avoid restart loops on an RDS outage;
+  define diagnosis and recovery, not an elaborate auto-healing service.
+- [ ] Keep routine releases from recreating Caddy. Test reload behavior and
+  certificate renewal: Caddy configuration reloads can close WebSocket streams.
+  Use streaming settings only where the tests show they are needed.
+  [Caddy streaming documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#streaming)
+- [ ] Deliver secrets from the authenticated operator over verified SSH into
+  a root-owned file with restrictive permissions. Protect staging/backup copies;
+  mount/read only what the backend needs. Do not print resolved Compose secrets
+  in terminal output, logs, plans, or reports. Docker administrator/root access
+  still exposes runtime secrets; document that tradeoff and rotation/replacement.
+  Do not assume EC2 instance profiles are available on Lightsail or install
+  permanent AWS access keys on the host.
+- [ ] Build off-host from an inspected, clean context; pin application and
+  Caddy versions by immutable digest, record source commits and architecture,
+  and retain the previous working release. Prefer a small SSH-delivered image
+  archive unless an existing private registry workflow is simpler. Record an
+  archive checksum and loaded image identity; no new registry/CI is required.
+- [ ] Provide a small release script with explicit environment/host checks,
+  secret-safe output, health gating, failure handling, and explicit rollback.
+  Keep deploys independent of Terraform applies. Stage verified artifacts
+  before stopping the running backend. Separate intentional migrations from
+  deploying/restarting a release.
+- [ ] Document host reboot, package updates, disk/log/image cleanup, Caddy
+  persistence, and complete replacement from versioned configuration and secrets.
+  Retain the previous app image; never prune recovery artifacts indiscriminately.
+
+### Application preparation
+
+- [ ] Add an explicit migration mode/command and disable automatic startup
+  migrations for Lightsail. Preserve existing EB startup behavior until its
+  deployment policy is intentionally changed. Fail closed on missing production
+  secrets; never run the test reset path on a hosted environment.
+- [ ] Correct reconnect handling on the UI Socket `connect` lifecycle, rejoin
+  the existing game, reload its authoritative snapshot, then re-enable commands.
+  Handle a missing game and repeated reconnects without duplicate listeners or
+  silently replaying non-idempotent game commands. Verify with real clients,
+  not just manually invoked mock events.
+  [Socket.IO lifecycle documentation](https://socket.io/docs/v4/client-socket-instance/#events)
+- [ ] Close Socket.IO/HTTP connections and the database pool deliberately on
+  shutdown; measure how that affects disconnect detection and recovery time.
+- [ ] Review REST/Socket.IO CORS, forwarded headers/proxy trust, admin HTTPS and
+  password checks, and log/error redaction. Caddy must set trusted forwarding
+  information; clients must not bypass it to reach the backend directly.
+- [ ] Configure certificate-verified RDS TLS for Lightsail and confirm runtime
+  database grants. Keep migration privileges separate where practical. Avoid
+  logging URLs/passwords in startup failures, health failures, or admin requests.
+- [ ] Harden build inputs before any image build: exclude every `.env*`,
+  `.npmrc` credential, state/plan, private export, archive, dependency directory,
+  and local assistant metadata; inspect the final image contents.
+
+**Local checks:** Terraform format/validate; inspect a fresh saved plan when
+authenticated read-only access is available; shell syntax and ShellCheck where
+available; Compose/Caddy validation with synthetic configuration; staged secret
+scan; relevant Backend/UI lint and tests/build; real-client restart/rejoin and
+migration compatibility tests against an explicitly identified disposable local
+database. Existing test/reset commands must never inherit production settings.
+Record commands actually run and failures; a passing local check is not evidence
+that AWS networking, public HTTPS, or Amplify integration works.
+
+**Exit / approval A:** reviewable implementation, sanitized plan summary and
+resource ownership list, trial cost/lifetime, and live acceptance checklist.
+Reject any plan touching production, shared-resource replacement/deletion, or
+unrelated state. Unknown first-instance private IPs are acceptable only for the
+specifically scoped new database ingress rule, not broad wildcard permissions.
+
+## Phase 3 — deploy the isolated trial and prove behavior
+
+After approval A, provision only reviewed trial resources, inspect bootstrap,
+deliver only test credentials, migrate/seed only test RDS, and deploy the pinned
+test release. Create the isolated Amplify frontend and reviewed test DNS. Allow
+only its required origins. Use production runtime mode with test configuration.
+
+The following are **proposed acceptance targets**, not measurements or an
+accepted availability SLA. Capture connection transitions, errors, CPU/memory,
+disk, and relevant database metrics without recording participant data.
+
+| Exercise | Proposed pass condition |
+| --- | --- |
+| Isolation / HTTPS | Hostname and certificate valid; DB resolves privately; test identity confirmed before mutations; forbidden origins/admin access rejected; no backend or database public port. |
+| Complete game | Facilitator and representative player/projector clients create/join a synthetic game, prepare, start, pause/resume, deliver/respond to injections, perform actions, and reach after-action review with consistent state. |
+| Expected load | One actively scripted game with twelve concurrent clients for two hours; no unexplained server disconnects, lost/duplicate actions, failed requests, OOMs, or sustained resource exhaustion. Proposed p95 command acknowledgement under one second on a controlled test connection. |
+| Rejoin | Test polling-only and WebSocket-upgraded clients, refresh, browser sleep/wake, network interruption, and backend restart. Every surviving game rejoins and reloads state; subsequent updates arrive. Aim for recovery within ten seconds **after the backend is ready**; measure total visible outage separately. |
+| Proxy / TLS | Caddy reload, normal certificate renewal behavior, and forwarding headers do not cause routine disconnects or bypass HTTPS/admin checks. Do not force repeated live certificate issuance; use staging/local rehearsal where appropriate. |
+| Deploy and rollback | Release A to B and B back to A on the test database, with compatible schemas; record total downtime and verify continued commands after rejoin. No automatic schema downgrade or destructive restore. |
+| Recovery | Backend process exit, host reboot, temporary database unavailability, and full host replacement recover using the documented procedure; static IP attachment, new private `/32`, certificates, permissions, and secrets are accounted for. |
+| Observation | At least 48 hours without maintenance-induced restarts, with active and idle clients; no unexplained server disconnects. Review actual causes of any drop rather than hiding them with reconnect logic. |
+
+A single host does not promise seamless upgrades or failover. Proposed production
+release budget: at most 60 seconds of visible outage during an announced window,
+with artifacts already staged. Measure it in the trial; the owner must accept or
+revise the budget before cutover. Recurring ten-second stalls during normal games
+fail acceptance even if clients eventually recover.
+
+**Exit:** owner reviews evidence, costs, unresolved defects, and the operating
+burden. If unacceptable, fix/retest or stop; keep EB unchanged. Do not make a
+production commitment merely because the trial instance starts successfully.
+
+## Phase 4 — prepare production without moving traffic
+
+- [ ] Obtain approval B for a distinct production host/state, production RDS
+  `/32` ingress, and a production preparation hostname. Prefer keeping the trial
+  host/database intact for rehearsals rather than swapping its DB credentials.
+- [ ] Capture current EB image/bundle, configuration, DNS, release/schema
+  versions, and rollback steps privately. Verify the exact Lightsail candidate
+  and retained EB release support the intended production schema. Rehearse the
+  upgrade from the baseline with synthetic data, including any scenario-revision
+  migration requirements. Avoid combining unrelated app/schema changes with
+  the hosting move; any additional required change gets an explicit review.
+- [ ] Prepare current production secrets, TLS verification, strict production
+  origins, health checks, log bounds, update schedule, and operator recovery
+  access. Verify backup retention/restore procedure and take an approved backup
+  or snapshot before any production migration. A backup is not proof that an
+  application rollback will work.
+- [ ] Keep the candidate stopped or inaccessible to public game commands until
+  cutover. A readiness-only path or SSH-local check can validate it under the
+  approved production check scope; do not expose a parallel writable production
+  API or run synthetic games against production without separate approval.
+- [ ] If a schema change is needed, propose a separate reviewed step. Prefer
+  additive changes compatible with both backends. Do not run destructive
+  migrations or assume rollback can simply undo them. If the retained EB
+  release cannot use the new schema, stop: first agree a different migration
+  and recovery strategy.
+- [ ] Rehearse Caddy certificate availability for **the production API name**
+  before DNS changes. A test-name certificate is insufficient. Choose a reviewed
+  pre-issuance/validation method and protect any temporary DNS credentials;
+  remove them afterward. Do not assume an ACM-managed ALB certificate can simply
+  be copied onto Caddy.
+- [ ] Keep `api.cybersim.app` as the public API name, subject to inventory
+  confirmation, so production frontend API settings need no hosting-related
+  change. Deploy any approved UI reconnect fix through a separately reviewed
+  Amplify release before the move, then confirm it works with EB.
+- [ ] Recheck Cloudflare proxy/TLS mode, WebSocket settings, A/AAAA/CNAME records,
+  DNS TTLs and caching. Review the exact DNS delta and pre-cutover TTL change.
+  Choose a window with no active games and name the operator and abort threshold.
+
+**Exit / approval C:** production readiness, schema compatibility, backup,
+certificate, revised cost, measured interruption/recovery budget, exact routing
+change, and rollback checklist reviewed. No traffic has moved yet.
+
+## Phase 5 — cut over production
+
+1. Confirm approval C and the quiet maintenance window; freeze application and
+   schema changes. Confirm no active games, healthy EB rollback, known-good DNS
+   values, compatible schema, and ready Lightsail release/certificate.
+2. Prevent old-backend game mutations and close its active sockets using the
+   rehearsed maintenance procedure while retaining the EB environment. A DNS
+   change does not move existing WebSockets. In-memory Socket.IO rooms are not
+   shared between the backends, so do not allow simultaneous writable service
+   during DNS propagation. Rehearse handling of cached old DNS and do not assume
+   lowering TTL guarantees immediate migration of every client.
+3. Activate the prepared Lightsail service and apply only the reviewed API DNS/
+   proxy change. Check both public and origin paths, TLS, REST, polling and
+   WebSocket upgrades, rejoin/snapshot, and specifically approved synthetic
+   facilitator/player actions. Record timestamps and observed outage.
+4. Watch errors, connections, RDS load, resources, and health. If critical
+   acceptance checks fail or the approved outage budget is exceeded, invoke the
+   tested rollback; do not debug indefinitely while users are blocked.
+5. Record the outcome and exact running versions. Keep EB and its dedicated
+   resources available during the observation window; do not clean up now.
+
+### Rollback during or after cutover
+
+Stop accepting Lightsail game mutations and close its sockets. Restore the exact
+previous API DNS/proxy settings and re-enable the retained compatible EB release.
+Verify TLS, both transports, game rejoin and current snapshots, and approved
+health checks. Keep the **same current production RDS data**; do not restore an
+old backup or auto-downgrade the schema, which could discard valid games/writes.
+
+DNS reversal also has caching and long-lived-connection effects. Keep the
+failed origin from accepting divergent writes while clients return to EB.
+If schema compatibility was broken, this simple rollback is unavailable: follow
+the separately approved recovery plan and assess data loss explicitly. That is
+why compatible-schema rehearsal is a prerequisite, not a cutover-day task.
+
+## Phase 6 — observe, accept, and retire Beanstalk
+
+Proposed observation window: seven days **and at least one representative
+facilitated session**, whichever takes longer. Use proportionate external health
+checks and existing AWS metrics/alarms; choose recipient/notification settings
+with the owner. Review actual cost, disconnect causes, response times, disk/log
+growth, patch schedule, host replacement, and the ability to recover without EB.
+
+After explicit production acceptance, update the system architecture/decision
+record and the Backend operating guide. Confirm whether public hosting claims
+or facilitation instructions need changes in the website/resources repositories;
+do not publish them automatically.
+
+Prepare approval D with an ownership-checked deletion list for the **manually
+managed production EB** environment, its dedicated ALB/listeners/target groups,
+instance/scaling resources, and dedicated security-group rules. The retired
+experiment's Terraform state cannot destroy this separate environment. Preserve
+RDS and backups, VPC/subnets, shared peering, shared IAM/certificates/security
+groups, Amplify, production DNS, and recovery artifacts. Verify dependencies and
+billing afterward; stop paying for orphaned dedicated resources.
+
+Separately remove the temporary RDS/host, test-only DNS and Amplify branch after
+the owner decides whether to keep a small staging environment. Deletion needs
+its own reviewed plan; account for snapshots, unattached IPs, and retained data.
+Leave `infra/aws-elasticbeanstalk/` as documented historical IaC, never as the
+source of truth for the new production environment.
+
+## Cost and remaining review decisions
+
+Published pricing checked 2026-11-04: a general-purpose Linux bundle with public
+IPv4, 2 GB RAM, 2 vCPUs, and 60 GB SSD is **$12/month** before optional services,
+overages, and taxes. Building off-host leaves that capacity for the application.
+Validate this size under representative load rather than choosing solely on
+price. [AWS bundle specification/pricing](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-bundles.html)
+
+An attached static IP has no additional Lightsail charge; snapshots are priced
+at **$0.05/GB-month** of stored snapshot data. Keep snapshot retention deliberate;
+unused IPs and retained artifacts may continue to incur charges.
+[AWS billing guidance](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-frequently-asked-questions-faq-billing-and-account-management.html)
+
+Before approval A, quote the actual private test RDS instance, storage/backup,
+secret storage, Amplify builds/hosting, snapshots, and any network transfer. Do
+not substitute a Lightsail managed-database price for RDS. Before approval C,
+compare current EB/ALB bills against the new recurring total: production RDS and
+Amplify largely remain, and trial RDS plus overlapping hosts are temporary extras.
+No monthly total or savings amount has been measured yet.
+
+Owner review is still needed for test-name assignment, state recovery and image
+transport, live-trial cost/lifetime, observed interruption/reconnect targets,
+production certificate preparation, maintenance window, and observation period.
+Choose these from concrete implementation and trial evidence. Use existing
+tools and add services only when a demonstrated requirement justifies them.
+
+## Progress and next action
+
+- Complete: repository cleanup, preserved Beanstalk IaC/private state, separate
+  Lightsail directory, owner-reviewed evaluation scope, and this draft plan.
+- Checked for this plan: application/configuration source and existing hosting
+  documentation; official AWS, Docker, Caddy, and Socket.IO references. No live
+  AWS inventory, plan/apply, database access, image build, or deployment performed.
+- Next: phase 1 read-only baseline/input inventory, then phase 2 implementation
+  and local validation. Update this checklist and the system backlog as evidence
+  arrives; record actual commands/results in implementation commits. Request
+  approval A only once the trial plan and deployment are concrete and reviewable.
