@@ -48,7 +48,15 @@ eb-config-template-working-2026-03-23-smaller.json
 
 # Terraform
 **/.terraform/
-**/terraform.tfstate
-**/terraform.tfstate.backup
+**/*.tfstate
+**/*.tfstate.*
 **/*.tfvars
+**/*.tfvars.json
 !**/*.tfvars.example
+**/tfplan
+**/*.tfplan
+**/tfplan.*
+**/plan.json
+
+# Private infrastructure control-plane exports
+/infra/aws-elasticbeanstalk/eb-config-current.json
