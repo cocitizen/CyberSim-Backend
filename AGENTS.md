@@ -29,6 +29,15 @@ Conversations and assistant context are temporary workspaces. Before pausing or 
 - Intended or follow-up work: update `CyberSim-UI/docs/cybersim-backlog.md`.
 - Implementation and verification evidence: leave it in commits and the relevant pull request.
 
+For substantial Backend work, keep one descriptive Markdown plan in
+`docs/plans/` and link it from the system backlog. Combine requirements,
+implementation steps, acceptance checks, and outstanding questions; keep status
+and next actions current. Split into a workstream folder only when supporting
+files justify it; small fixes do not require a plan. Follow the work-plan
+convention in `CyberSim-UI/AGENTS.md`: decisions remain in the system decision
+record, operating instructions remain in Backend deployment/runbook docs, and
+completed plans are marked accordingly.
+
 Preserve conclusions, rationale, blockers, and next actions, not transcripts or routine intermediate reasoning. Verify remembered or assistant-supplied claims against repository or system evidence before making them authoritative.
 
 Agents may implement established direction and make reversible implementation choices. They may draft consequential decisions, changes to project direction, public claims, accepted risk, or release policy, but those require explicit human review before becoming accepted project state.

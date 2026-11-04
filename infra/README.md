@@ -8,7 +8,7 @@ copy or reuse state, variables, saved plans, or credentials between them.
 | [`aws-elasticbeanstalk/`](aws-elasticbeanstalk/README.md) | Retired parallel Beanstalk experiment; preserved definitions and private local state. Does not manage working production. |
 | [`aws-lightsail/`](aws-lightsail/README.md) | Preparation for an isolated Lightsail evaluation alongside production. Implementation and live validation pending. |
 
-The draft [Lightsail migration plan](../docs/aws-lightsail-migration-plan.md)
+The draft [Lightsail migration plan](../docs/plans/lightsail-migration.md)
 defines the phased evaluation, production cutover, rollback, and retirement
 criteria. Live changes require explicit approval at each relevant point.
 

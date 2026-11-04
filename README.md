@@ -308,7 +308,7 @@ See `docs/aws-elasticbeanstalk-deployment.md`.
 
 ### Lightsail evaluation
 
-The draft [Lightsail migration plan](docs/aws-lightsail-migration-plan.md) covers
+The draft [Lightsail migration plan](docs/plans/lightsail-migration.md) covers
 isolated testing, production readiness, cutover/rollback, and eventual
 Beanstalk retirement. Working production remains on Beanstalk; no Lightsail
 deployment or cutover has been approved.

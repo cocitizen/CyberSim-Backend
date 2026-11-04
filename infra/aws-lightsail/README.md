@@ -5,7 +5,7 @@ Lightsail evaluation alongside the working, manually managed Beanstalk system.
 No Lightsail Terraform configuration or deployment workflow has been implemented
 yet. Do not initialize this directory using the Beanstalk root's private files.
 
-The draft [migration plan](../../docs/aws-lightsail-migration-plan.md) covers the
+The draft [migration plan](../../docs/plans/lightsail-migration.md) covers the
 path from this preparation through isolated testing, production readiness,
 cutover/rollback, and eventual Beanstalk cleanup. It records proposed acceptance
 targets and the separate approvals required for live changes.

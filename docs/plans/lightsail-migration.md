@@ -42,13 +42,13 @@ the existing teardown notes are historical and require a fresh read-only check.
 
 | Area | Current evidence / implication |
 | --- | --- |
-| Infrastructure | [`../infra/aws-elasticbeanstalk/`](../infra/aws-elasticbeanstalk/README.md) preserves the retired parallel EB experiment, including private local state. It does not manage working production. Its current local state is empty; its backup retains historical resources. Never apply it to create Lightsail. |
-| Lightsail | [`../infra/aws-lightsail/`](../infra/aws-lightsail/README.md) contains preparation notes only. No Terraform or deployment workflow exists there yet. |
+| Infrastructure | [`../../infra/aws-elasticbeanstalk/`](../../infra/aws-elasticbeanstalk/README.md) preserves the retired parallel EB experiment, including private local state. It does not manage working production. Its current local state is empty; its backup retains historical resources. Never apply it to create Lightsail. |
+| Lightsail | [`../../infra/aws-lightsail/`](../../infra/aws-lightsail/README.md) contains preparation notes only. No Terraform or deployment workflow exists there yet. |
 | Working production | The October 27 teardown notes identify a separate manually managed EB environment, its ALB, production API DNS, and retained private RDS. Recheck identities, health, release, and dependencies before any live work. |
-| Migrations | [`../index.js`](../index.js) applies migrations on every non-test startup; `NODE_ENV=test` rolls back, migrates, and seeds. A hosted evaluation must use production runtime behavior, never that reset mode. |
+| Migrations | [`../../index.js`](../../index.js) applies migrations on every non-test startup; `NODE_ENV=test` rolls back, migrates, and seeds. A hosted evaluation must use production runtime behavior, never that reset mode. |
 | Realtime | Server room membership is in memory. UI `src/components/GameStore.jsx` attempts rejoin using `socket.on('reconnect')`; real-library reconnect/rejoin needs correction and verification. |
-| Container build | [`../Dockerfile`](../Dockerfile) copies the whole build context; `.dockerignore` excludes only a few paths. Exclude all private configuration, infrastructure state/plans, archives, and local metadata before building an image. |
-| Database TLS | [`../knexfile.js`](../knexfile.js) currently disables certificate verification in production. Prepare a CA-verified Lightsail connection without weakening existing controls. |
+| Container build | [`../../Dockerfile`](../../Dockerfile) copies the whole build context; `.dockerignore` excludes only a few paths. Exclude all private configuration, infrastructure state/plans, archives, and local metadata before building an image. |
+| Database TLS | [`../../knexfile.js`](../../knexfile.js) currently disables certificate verification in production. Prepare a CA-verified Lightsail connection without weakening existing controls. |
 | Frontend | Amplify embeds `REACT_APP_API_URL` at build time. UI `src/util/scenario.js` uses the first hostname label as the scenario slug. |
 
 Target AWS account and region supplied by the owner: `592016371171`,
