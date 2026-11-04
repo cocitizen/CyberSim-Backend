@@ -47,8 +47,8 @@ the existing teardown notes are historical and require a fresh read-only check.
 | Working production | The October 27 teardown notes identify a separate manually managed EB environment, its ALB, production API DNS, and retained private RDS. Recheck identities, health, release, and dependencies before any live work. |
 | Migrations | [`../../index.js`](../../index.js) applies migrations on every non-test startup; `NODE_ENV=test` rolls back, migrates, and seeds. A hosted evaluation must use production runtime behavior, never that reset mode. |
 | Realtime | Server room membership is in memory. UI `src/components/GameStore.jsx` attempts rejoin using `socket.on('reconnect')`; real-library reconnect/rejoin needs correction and verification. |
-| Container build | [`../../Dockerfile`](../../Dockerfile) copies the whole build context; `.dockerignore` excludes only a few paths. Exclude all private configuration, infrastructure state/plans, archives, and local metadata before building an image. |
-| Database TLS | [`../../knexfile.js`](../../knexfile.js) currently disables certificate verification in production. Prepare a CA-verified Lightsail connection without weakening existing controls. |
+| Container build | [`../../Dockerfile`](../../Dockerfile) uses broad `COPY` instructions, including `.npmrc*`; [`.dockerignore`](../../.dockerignore) excludes only `node_modules`, `.git`, and `.env`. Explicit runtime inputs, a restricted build context, and image-content verification are required before producing the deployment image. |
+| Database TLS | [`../../knexfile.js`](../../knexfile.js) disables certificate verification in its production SSL configuration. Replace this with CA-chain and hostname verification for the Lightsail deployment. This is source evidence; the effective configuration of the running EB container has not been verified. |
 | Frontend | Amplify embeds `REACT_APP_API_URL` at build time. UI `src/util/scenario.js` uses the first hostname label as the scenario slug. |
 
 Target AWS account and region supplied by the owner: `592016371171`,
@@ -58,6 +58,12 @@ not freshly verified AWS inventory. Production RDS is expected to remain private
 System direction remains a proposal in `CyberSim-UI/docs/decisions.md`; progress
 is tracked in `CyberSim-UI/docs/cybersim-backlog.md`. This plan does not supersede
 either document or authorize any live action.
+
+The owner explicitly included container-build hardening and verified database
+TLS in the implementation scope on 2026-11-04. Both are prerequisites for the
+Lightsail trial release. Prepare the shared Backend improvements locally and
+validate them in isolation; changes to the running EB deployment still require
+a separately reviewed release.
 
 ## Boundaries and approval points
 
@@ -152,6 +158,68 @@ AWS documents default-VPC peering for private RDS connectivity; verify the actua
 account configuration rather than assuming the feature is already enabled.
 [AWS peering documentation](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-how-to-set-up-vpc-peering-with-aws-resources.html)
 
+### Container build hardening
+
+- [ ] Replace broad application `COPY` instructions with an explicit set of
+  runtime inputs, including required migrations and scenario revisions. Keep
+  tests, infrastructure, archives, and local configuration out of the runtime
+  image. Check the actual runtime/import paths before deciding that a directory
+  is unnecessary; the restricted image must still support approved operations.
+- [ ] Restrict `.dockerignore` independently of Git ignores. Exclude private
+  `.env*` files, `.npmrc`, state/plans and control-plane exports, archives,
+  dependencies, VCS metadata, and local assistant/editor files from the build
+  context. Prefer an allowlisted context where practical. Keep needed package
+  manifests/lockfile and runtime assets available explicitly.
+- [ ] Remove `.npmrc*` from image `COPY` instructions. If dependency installation
+  actually needs credentials, use a BuildKit secret mount for that step and
+  ensure the step does not persist the secret elsewhere. Do not use build
+  arguments or image environment variables for credentials. Public dependency
+  installation should not require a credential-delivery system.
+- [ ] Before any build from the real working tree, review the context rules
+  and exercise them in a disposable context using synthetic private-file
+  canaries. Inspect the produced image's filesystem and layers to confirm
+  excluded inputs and synthetic secret values never entered the image; deleting
+  them in a later layer is insufficient. Record sanitized evidence, not secret
+  values, and verify application startup plus migration/scenario tooling.
+
+**Pass condition:** only intended application/dependency inputs reach the image,
+private/unrelated files stay out of its context, no credentials persist in any
+image layer, and required runtime operations still work. Complete before staging
+or uploading the trial application image.
+[Docker build guidance](https://docs.docker.com/build/building/best-practices/#exclude-with-dockerignore),
+[build-secret guidance](https://docs.docker.com/build/building/secrets/).
+
+### Verified database TLS
+
+- [ ] Replace disabled production certificate verification for the Lightsail
+  connection with verification of both the certificate chain and the RDS
+  endpoint hostname. Supply the official AWS RDS CA bundle through an explicit
+  runtime path or trust configuration; it is public trust material, not a
+  database credential. Keep the private RDS endpoint hostname in use.
+- [ ] Review the locked `pg`/connection-string parser behavior. Ensure `DB_URL`
+  SSL parameters cannot override or disable the intended verification policy.
+  Reject conflicting/insecure deployment configuration clearly without logging
+  the connection URL, password, or other credentials.
+- [ ] Make missing/unreadable CA material, an untrusted or expired server
+  certificate, and a hostname mismatch fail the connection. Do not silently
+  retry with verification disabled or plaintext. Keep any intentional local
+  plaintext PostgreSQL setup explicit and separate from hosted environments.
+- [ ] Test successful verified connections and rejection cases with the actual
+  driver in a disposable local TLS database setup; config-object assertions
+  alone are insufficient. After trial approval, verify the real test RDS
+  connection using the same container image/configuration path. No production
+  database access is part of these local or trial tests.
+- [ ] Document CA-bundle provenance, refresh/rotation, failure diagnosis, and
+  replacement-host setup. Include the verified-TLS configuration in production
+  readiness and any separately approved EB hardening release; it must not be
+  lost when deploying or rolling back the new Lightsail release.
+
+**Pass condition:** the real driver connects with the trusted CA and correct
+hostname, rejects invalid trust/identity and insecure overrides, and never
+falls back to unverified TLS or plaintext in the hosted configuration.
+[AWS RDS TLS guidance](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/PostgreSQL.Concepts.General.SSL.html),
+[node-postgres SSL configuration](https://node-postgres.com/features/ssl).
+
 ### Runtime, secrets, and releases
 
 - [ ] Version Compose and Caddy configuration. Publish only Caddy's ports;
@@ -204,17 +272,16 @@ account configuration rather than assuming the feature is already enabled.
 - [ ] Review REST/Socket.IO CORS, forwarded headers/proxy trust, admin HTTPS and
   password checks, and log/error redaction. Caddy must set trusted forwarding
   information; clients must not bypass it to reach the backend directly.
-- [ ] Configure certificate-verified RDS TLS for Lightsail and confirm runtime
-  database grants. Keep migration privileges separate where practical. Avoid
-  logging URLs/passwords in startup failures, health failures, or admin requests.
-- [ ] Harden build inputs before any image build: exclude every `.env*`,
-  `.npmrc` credential, state/plan, private export, archive, dependency directory,
-  and local assistant metadata; inspect the final image contents.
+- [ ] Confirm runtime database grants and keep migration privileges separate
+  where practical. Avoid logging URLs/passwords in startup failures, health
+  failures, or admin requests. Build and TLS prerequisites are tracked above.
 
 **Local checks:** Terraform format/validate; inspect a fresh saved plan when
 authenticated read-only access is available; shell syntax and ShellCheck where
 available; Compose/Caddy validation with synthetic configuration; staged secret
-scan; relevant Backend/UI lint and tests/build; real-client restart/rejoin and
+scan; container-context/layer exclusion checks with synthetic canaries; real
+driver TLS success/rejection tests; relevant Backend/UI lint and tests/build;
+real-client restart/rejoin and
 migration compatibility tests against an explicitly identified disposable local
 database. Existing test/reset commands must never inherit production settings.
 Record commands actually run and failures; a passing local check is not evidence
@@ -222,6 +289,8 @@ that AWS networking, public HTTPS, or Amplify integration works.
 
 **Exit / approval A:** reviewable implementation, sanitized plan summary and
 resource ownership list, trial cost/lifetime, and live acceptance checklist.
+Container-build hardening and local verified-TLS tests must have passed before
+the trial image is staged or deployed; include their evidence in the review.
 Reject any plan touching production, shared-resource replacement/deletion, or
 unrelated state. Unknown first-instance private IPs are acceptable only for the
 specifically scoped new database ingress rule, not broad wildcard permissions.
@@ -241,6 +310,8 @@ disk, and relevant database metrics without recording participant data.
 | Exercise | Proposed pass condition |
 | --- | --- |
 | Isolation / HTTPS | Hostname and certificate valid; DB resolves privately; test identity confirmed before mutations; forbidden origins/admin access rejected; no backend or database public port. |
+| Application image | Reviewed context and layer checks passed; required runtime, migrations, and scenario assets present; no embedded private configuration or build credentials. |
+| Database TLS | The deployed driver verifies the test RDS CA chain and endpoint hostname. Local invalid-CA, expired-certificate, hostname-mismatch, missing-CA, and insecure-override checks passed; hosted configuration has no unverified/plaintext fallback. |
 | Complete game | Facilitator and representative player/projector clients create/join a synthetic game, prepare, start, pause/resume, deliver/respond to injections, perform actions, and reach after-action review with consistent state. |
 | Expected load | One actively scripted game with twelve concurrent clients for two hours; no unexplained server disconnects, lost/duplicate actions, failed requests, OOMs, or sustained resource exhaustion. Proposed p95 command acknowledgement under one second on a controlled test connection. |
 | Rejoin | Test polling-only and WebSocket-upgraded clients, refresh, browser sleep/wake, network interruption, and backend restart. Every surviving game rejoins and reloads state; subsequent updates arrive. Aim for recovery within ten seconds **after the backend is ready**; measure total visible outage separately. |
