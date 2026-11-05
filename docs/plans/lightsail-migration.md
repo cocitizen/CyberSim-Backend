@@ -9,6 +9,21 @@ and the system backlog/decisions. The owner approves live changes and adoption.
 **Companion branches:** `codex/lightsail-deployment` in both repositories; local
 only. No pull requests have been created.
 
+## Where we are
+
+| Phase | Current status |
+| --- | --- |
+| 1: baseline and trial inputs | Read-only AWS inventory and local release/schema identification complete. Operator access, final hostname assignment/DNS settings, state recovery location, and trial lifetime still need confirmation. Production-only schema/secret checks remain explicitly deferred to approval B. |
+| 2: local implementation | Implementation and proportionate local checks complete. Remaining dependency-audit disposition and a plan using actual approved access are required before approval A. |
+| 3: isolated live trial | Not started; requires approval A. No AWS resources, DNS, uploads, or deployments changed. |
+| 4–6: production preparation, cutover, retirement | Not started; separate approvals and trial evidence required. |
+
+Checked phase 1/2 items below mean the stated inspection, local implementation,
+or local check is complete; they do not claim live validation. The operator
+guide records [verification evidence and limits](../aws-lightsail-deployment.md#local-verification-evidence-2026-11-05).
+Local work used explicit placeholder SSH inputs while outstanding trial choices
+remained open. No live prerequisite or approval was bypassed.
+
 ## Result we want
 
 Run the existing CyberSim backend, including Socket.IO, on one modest Lightsail
@@ -38,14 +53,15 @@ hosting systems during evaluation adds cost; savings follow Beanstalk cleanup.
 
 ## Starting point and evidence
 
-Repository inspection on 2026-11-04 established the following. Cloud facts in
-the existing teardown notes are historical and require a fresh read-only check.
+Repository inspection and read-only AWS inventory on 2026-11-04, with local
+verification recorded on 2026-11-05, established the following. Recheck cloud
+facts before live changes; the older teardown notes alone are not a baseline.
 
 | Area | Current evidence / implication |
 | --- | --- |
 | Infrastructure | [`../../infra/aws-elasticbeanstalk/`](../../infra/aws-elasticbeanstalk/README.md) preserves the retired parallel EB experiment, including private local state. It does not manage working production. Its current local state is empty; its backup retains historical resources. Never apply it to create Lightsail. |
 | Lightsail | [`../../infra/aws-lightsail/`](../../infra/aws-lightsail/README.md) now contains an independent trial Terraform root, versioned runtime/bootstrap, and guarded operator workflow. No AWS changes have been made. |
-| Working production | The October 27 teardown notes identify a separate manually managed EB environment, its ALB, production API DNS, and retained private RDS. Recheck identities, health, release, and dependencies before any live work. |
+| Working production | Read-only inventory found `Cybersim-backend-env` Ready/Green on `cybersim-2026-06-17v1`; API DNS resolves to its EB hostname. The private RDS and existing Amplify apps remain unchanged. Cloudflare proxy/TLS mode, full live configuration, and production schema/secrets have not been verified. |
 | Migrations | [`../../index.js`](../../index.js) preserves startup migrations by default; Lightsail requires production mode and `MIGRATE_ON_START=false`. The trial-only migration command never resets or seeds a DB. Hosted evaluation cannot use destructive test mode. |
 | Realtime | Server room membership remains in memory. The UI now rejoins on `connect`, restores a snapshot before commands, and handles stale/missing games. Real-client local WebSocket/polling recovery and updates have been exercised; browser/live acceptance remains pending. |
 | Container build | [`../../Dockerfile`](../../Dockerfile) now copies explicit runtime inputs, uses a pinned base and non-root user, and never copies `.npmrc`. [`.dockerignore`](../../.dockerignore) allowlists inputs. The local builder tests synthetic private-file canaries and every image layer. |
@@ -53,8 +69,9 @@ the existing teardown notes are historical and require a fresh read-only check.
 | Frontend | Amplify embeds `REACT_APP_API_URL` at build time. UI `src/util/scenario.js` uses the first hostname label as the scenario slug. |
 
 Target AWS account and region supplied by the owner: `592016371171`,
-`us-east-1`; expected default VPC `vpc-a4de9ade`. These are preflight assertions,
-not freshly verified AWS inventory. Production RDS is expected to remain private.
+`us-east-1`; default VPC `vpc-a4de9ade`. Read-only inventory confirmed these
+identities and private production RDS. They remain preflight assertions to
+recheck before provisioning or changing any live resource.
 
 System direction remains a proposal in `CyberSim-UI/docs/decisions.md`; progress
 is tracked in `CyberSim-UI/docs/cybersim-backlog.md`. This plan does not supersede
@@ -90,18 +107,26 @@ trigger Amplify deployment. Prepare those actions for review first.
 
 ## Phase 1 — verify the baseline and settle the trial inputs
 
-- [ ] Confirm account, region, default VPC, RDS identity/private access, route
-  tables, database security groups, Lightsail peering status, and whether peering
+- [x] Confirm account, region, default VPC, RDS identity/private access, route
+  tables, database security-group identities, Lightsail peering status, and whether peering
   is shared. Record sanitized identities and ownership, never secret values.
-- [ ] Inventory current production EB release and configuration, API DNS and
-  Cloudflare proxy mode, TLS, frontend branches/origins, and existing operational
-  access. Do not assume repository HEAD matches the production release.
-- [ ] Identify the release and schema baseline to reproduce. Review production
-  migration metadata only with a confirmed target and owner authorization;
-  reproduce that schema level locally with synthetic data for migration tests.
-- [ ] Confirm current secrets come from an approved source. Resolve credential
-  review/rotation needs privately before production preparation; any rotation
-  affecting working production requires its own coordinated change approval.
+- [x] Record working EB release/health, production API DNS target, and existing
+  Amplify app identities. Production release is `cybersim-2026-06-17v1`, not an
+  assertion that repository HEAD is deployed. No production request or DB query
+  was needed for this control-plane inventory.
+- [ ] Before configuring test DNS, verify the relevant Cloudflare zone/proxy/TLS
+  settings and existing frontend branch/origin conventions. Full production
+  configuration and recovery-access inventory belongs to phase 4 before B/C.
+- [x] Identify the local trial candidate (`056a3a6`, companion UI `35c7ab7`) and
+  repository migration level (`20260615000000_recommendations_to_array.js`).
+  Exercise that schema locally using synthetic data. This is not confirmation
+  of the production database's applied migrations; obtain the production schema
+  baseline under approval B and rehearse compatibility in phase 4.
+- [x] Prepare the trial secrets-delivery mechanism: RDS-managed owner secret,
+  separate serving credentials, operator-delivered root-only files, no permanent
+  AWS credentials on Lightsail. Actual credential creation/delivery requires A.
+  Production secret provenance and historical-credential review/possible rotation
+  remain phase 4 prerequisites; production changes require separate approval.
 - [ ] Agree the proposed test names: **frontend `lightsail.cybersim.app`** and
   **API `api-lightsail.cybersim.app`**. Neither name is configured by this plan.
   The owner is comfortable creating a new Amplify app for the experiment. Use
@@ -110,25 +135,29 @@ trigger Amplify deployment. Prepare those actions for review first.
   frontend build/rewrite conventions rather than inventing a new build pipeline.
   Include app creation and its first deployment in approval A, not an implicit
   side effect of connecting a repository or pushing a branch.
-- [ ] Load a synthetic test scenario under slug `lightsail`. On that frontend
+- [x] Prepare a versioned synthetic test scenario under slug `lightsail` and
+  exercise its revision tooling locally. Loading it into test RDS is phase 3
+  after approval A. On that frontend
   hostname, `REACT_APP_SCENARIO_SLUG=cso` does not override hostname selection.
   Use the existing scenario-revision mechanism where suitable; do not change
   production scenario naming or import production participant/game data. The
   revision loader requires its manifest slug and migration level to match, so
   prepare a matching test revision rather than just renaming a scenario folder.
-- [ ] Choose operator SSH public key and source CIDRs, host OS/architecture,
-  image transport, private state storage/recovery, and a short trial lifetime.
-  Start with private local state and secure recoverable storage for a single
-  operator; use an existing suitable remote backend if one is already available.
-  Keep test and production state distinct; do not build a new state platform
-  solely for this trial. Record the choice before the first plan.
+- [x] Implement Ubuntu 24.04/amd64, off-host builds and SSH-delivered pinned
+  image archives, and an independent private local trial state arrangement.
+  The example plan uses an ephemeral key/reserved CIDR and grants no real access.
+- [ ] Choose the real operator SSH public key and source IPv4 CIDRs, secure
+  state backup/recovery location, and short trial lifetime before the final
+  approval-A plan. Keep test and production state distinct; use an existing
+  suitable remote backend if available rather than building a state platform.
 
 **Exit:** baseline inventory and trial settings recorded; no cloud changes.
 
 ## Phase 2 — implement and validate locally
 
-The local implementation is now present. Checkboxes here record remaining
-verification/delivery work; live behavior still requires phase 3. Use the
+The local implementation is now present. Checkboxes here distinguish completed
+local work from remaining approval-A preparation; live behavior requires phase 3.
+Use the
 [trial operator guide](../aws-lightsail-deployment.md) for the actual layout,
 commands, current cost quote, and explicit test-only restrictions.
 
@@ -140,27 +169,28 @@ commands, current cost quote, and explicit test-only restrictions.
   Caddy; restrict SSH to approved sources. Do not expose the backend port,
   Docker API, or database publicly. Configure IPv6 deliberately or leave it
   disabled; avoid an accidental second route around firewall restrictions.
-- [ ] Make host bootstrap repeatable: Docker/Compose, directory permissions,
+- [x] Make host bootstrap repeatable: Docker/Compose, directory permissions,
   boot startup, bounded logs, and OS update procedure. No secrets in user data.
   Package/security updates must not schedule surprise reboots during games.
-- [ ] Add a temporary, smallest suitable private RDS PostgreSQL instance in the
+  Versioned script and rendered shell syntax checked; execution on AWS is phase 3.
+- [x] Define a temporary, smallest suitable private RDS PostgreSQL instance in the
   default VPC, matching the production major version for meaningful rehearsal.
   Use separate credentials, storage, subnet group, and security group; do not
   copy production data or modify production RDS settings. Manage the test master
   password through RDS-managed Secrets Manager storage where supported, rather
   than a plaintext Terraform variable or secret-value data source.
-- [ ] Reuse existing peering without taking accidental lifecycle ownership.
+- [x] Prepare peering without taking accidental lifecycle ownership.
   Inventory found peering absent. The locked provider has no Lightsail peering
   resource; the proposed explicit CLI step is documented outside trial state.
   Do not let test destruction disable shared peering. Verify resulting routes
   and private DNS resolution only after the network change is approved.
-- [ ] Authorize PostgreSQL only from the trial instance's private `/32` address.
+- [x] Define PostgreSQL ingress only from the trial instance's private `/32` address.
   The public static IP does not stabilize its private address. Replacement must
   create the new `/32` before removing the retired rule and verify connectivity
   during the planned trial replacement outage; do not widen ingress to the whole
   Lightsail network. Production must separately rehearse staged replacement before
   traffic/IP movement; the trial root is not a zero-downtime failover recipe.
-- [ ] Keep future production host state separate from disposable test RDS and
+- [x] Keep future production host state separate from disposable test RDS and
   host resources. Manage only the additional production ingress rule after
   approval; never import existing production RDS/VPC/EB into this new root.
 
@@ -185,7 +215,7 @@ account configuration rather than assuming the feature is already enabled.
   ensure the step does not persist the secret elsewhere. Do not use build
   arguments or image environment variables for credentials. Public dependency
   installation should not require a credential-delivery system.
-- [ ] Before any build from the real working tree, review the context rules
+- [x] Before any build from the real working tree, review the context rules
   and exercise them in a disposable context using synthetic private-file
   canaries. Inspect the produced image's filesystem and layers to confirm
   excluded inputs and synthetic secret values never entered the image; deleting
@@ -214,10 +244,10 @@ or uploading the trial application image.
   certificate, and a hostname mismatch fail the connection. Do not silently
   retry with verification disabled or plaintext. Keep any intentional local
   plaintext PostgreSQL setup explicit and separate from hosted environments.
-- [ ] Test successful verified connections and rejection cases with the actual
+- [x] Test successful verified connections and rejection cases with the actual
   driver in a disposable local TLS database setup; config-object assertions
-  alone are insufficient. After trial approval, verify the real test RDS
-  connection using the same container image/configuration path. No production
+  alone are insufficient. Real test RDS verification is a separate phase 3
+  check using the same container image/configuration path. No production
   database access is part of these local or trial tests.
 - [x] Document CA-bundle provenance, refresh/rotation, failure diagnosis, and
   replacement-host setup. Include the verified-TLS configuration in production
@@ -232,36 +262,38 @@ falls back to unverified TLS or plaintext in the hosted configuration.
 
 ### Runtime, secrets, and releases
 
-- [ ] Version Compose and Caddy configuration. Publish only Caddy's ports;
+- [x] Version Compose and Caddy configuration. Publish only Caddy's ports;
   keep backend networking internal. Persist Caddy certificate/account data,
   configure HTTPS and HTTP redirects, and support both Socket.IO polling and
   WebSocket upgrades. Verify Cloudflare behavior separately if used for the API.
-- [ ] Configure restart policies, backend/database readiness checks, shutdown
+- [x] Configure restart policies, backend/database readiness checks, shutdown
   grace periods, and bounded Docker logs. Document that an `unhealthy` status
   alone does not restart a container. Avoid restart loops on an RDS outage;
   define diagnosis and recovery, not an elaborate auto-healing service.
-- [ ] Keep routine releases from recreating Caddy. Test reload behavior and
-  certificate renewal: Caddy configuration reloads can close WebSocket streams.
-  Use streaming settings only where the tests show they are needed.
+- [x] Keep routine releases from recreating Caddy in the release script.
+  Reload and certificate-renewal behavior remain phase 3 acceptance checks:
+  Caddy configuration reloads can close WebSocket streams. Use streaming
+  settings only where the tests show they are needed.
   [Caddy streaming documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#streaming)
-- [ ] Deliver secrets from the authenticated operator over verified SSH into
+- [x] Implement delivery of secrets from the authenticated operator over verified SSH into
   a root-owned file with restrictive permissions. Protect staging/backup copies;
   mount/read only what the backend needs. Do not print resolved Compose secrets
   in terminal output, logs, plans, or reports. Docker administrator/root access
   still exposes runtime secrets; document that tradeoff and rotation/replacement.
   Do not assume EC2 instance profiles are available on Lightsail or install
   permanent AWS access keys on the host.
-- [ ] Build off-host from an inspected, clean context; pin application and
+- [x] Build off-host from an inspected, clean context; pin application and
   Caddy versions by immutable digest, record source commits and architecture,
   and retain the previous working release. The implementation uses an
   SSH-delivered image archive with checksum/image-ID verification. Record an
   archive checksum and loaded image identity; no new registry/CI is required.
-- [ ] Provide a small release script with explicit environment/host checks,
+- [x] Provide a small release script with explicit environment/host checks,
   secret-safe output, health gating, failure handling, and explicit rollback.
   Keep deploys independent of Terraform applies. Stage verified artifacts
   before stopping the running backend. Separate intentional migrations from
   deploying/restarting a release.
-- [ ] Document host reboot, package updates, disk/log/image cleanup, Caddy
+  Local guards are checked; remote release/rollback execution is phase 3.
+- [x] Document host reboot, package updates, disk/log/image cleanup, Caddy
   persistence, and complete replacement from versioned configuration and secrets.
   Retain the previous app image; never prune recovery artifacts indiscriminately.
 
@@ -279,12 +311,23 @@ falls back to unverified TLS or plaintext in the hosted configuration.
   [Socket.IO lifecycle documentation](https://socket.io/docs/v4/client-socket-instance/#events)
 - [x] Close Socket.IO/HTTP connections and the database pool deliberately on
   shutdown; measure how that affects disconnect detection and recovery time.
-- [ ] Review REST/Socket.IO CORS, forwarded headers/proxy trust, admin HTTPS and
+- [x] Review REST/Socket.IO CORS, forwarded headers/proxy trust, admin HTTPS and
   password checks, and log/error redaction. Caddy must set trusted forwarding
   information; clients must not bypass it to reach the backend directly.
-- [ ] Confirm runtime database grants and keep migration privileges separate
+- [x] Confirm runtime database grants and keep migration privileges separate
   where practical. Avoid logging URLs/passwords in startup failures, health
   failures, or admin requests. Build and TLS prerequisites are tracked above.
+
+### Remaining preparation for approval A
+
+- [ ] Complete the seven remaining production-dependency audit findings'
+  applicability/remediation disposition. No accepted risk or major dependency
+  upgrade is implied by the local checks.
+- [ ] Close the outstanding trial inputs in phase 1, regenerate and inspect the
+  plan with actual approved SSH access, and present the exact plan/artifacts,
+  cost/lifetime, peering/DNS/database steps, and rollback for owner approval.
+  The existing authenticated example plan passed the create-only scope check,
+  but its placeholder access inputs are not deployable.
 
 **Local checks:** Terraform format/validate; inspect a fresh saved plan when
 authenticated read-only access is available; shell syntax and ShellCheck where
