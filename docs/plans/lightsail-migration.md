@@ -146,6 +146,10 @@ trigger Amplify deployment. Prepare those actions for review first.
 - [x] Implement Ubuntu 24.04/amd64, off-host builds and SSH-delivered pinned
   image archives, and an independent private local trial state arrangement.
   The example plan uses an ephemeral key/reserved CIDR and grants no real access.
+  The operator guide places new working files under
+  `$HOME/.local/share/cybersim/lightsail/test`, outside the checkout; the local
+  backend takes its absolute state path during initialization. No existing
+  state/private file has been relocated.
 - [ ] Choose the real operator SSH public key and source IPv4 CIDRs, secure
   state backup/recovery location, and short trial lifetime before the final
   approval-A plan. Keep test and production state distinct; use an existing
@@ -557,6 +561,19 @@ and credential-canary exclusion from proxy errors. Real GameStore reconnect and
 short twelve-client checks also passed. The refreshed authenticated example
 plan still contains exactly eleven creates and no updates/deletes/imports.
 See the operator guide for artifact locations and verification limits.
+
+The subsequent directory cleanup moves verification-only helpers to
+`tests/lightsail/`, keeping operator commands in `scripts/lightsail/`. The
+operator guide defines external private working storage and first-initialization
+instructions; encrypted backup/recovery destination still needs confirmation.
+Backend path changes require rebuilding any future source-pinned release and
+regenerating its final plan before approval A; existing evidence remains tied
+to the recorded implementation commits.
+Post-cleanup checks passed: the relocated runner's 17 TLS/config/logging tests
+and real Socket.IO/GameStore reconnect checks, six Python guard tests, Backend
+lint, moved-helper import/syntax checks, Terraform format/validate, and changed
+documentation links/shell examples. No fixture regeneration, state
+initialization/migration, or AWS operation was performed for this cleanup.
 
 ShellCheck, a real AWS host bootstrap, public TLS/ACME, real private test
 RDS, Amplify/browser workflows, the two-hour load run/48-hour soak, remote

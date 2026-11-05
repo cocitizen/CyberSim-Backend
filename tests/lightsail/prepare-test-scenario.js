@@ -2,7 +2,7 @@
  * test data. This helper is excluded from production images. */
 const assert = require('assert');
 const db = require('../../src/models/db');
-const seed = require('../../tests/seedTestData');
+const seed = require('../seedTestData');
 const {
   saveScenarioRevision,
 } = require('../../src/services/scenario/saveScenarioRevision');

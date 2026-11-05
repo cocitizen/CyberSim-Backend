@@ -88,7 +88,7 @@ def main():
             if args.reconnect:
                 run(["node", str(ROOT.parent / "CyberSim-UI/scripts/verify-reconnect.cjs")], test_env)
             if args.prepare_trial_scenario:
-                run(["node", "scripts/lightsail/prepare-test-scenario.js"], test_env)
+                run(["node", "tests/lightsail/prepare-test-scenario.js"], test_env)
             if args.image:
                 import json
                 manifest = json.loads((args.image / "manifest.json").read_text())

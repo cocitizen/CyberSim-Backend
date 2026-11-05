@@ -14,6 +14,7 @@ the scripts intentionally reject production targets.
 | [`../infra/aws-lightsail/peering/`](../infra/aws-lightsail/peering/README.md) | Separately approved regional peering procedure, outside disposable Terraform state; provider 5.100.0 does not model this Lightsail operation. |
 | [`../infra/aws-lightsail/runtime/`](../infra/aws-lightsail/runtime/compose.yaml) | Versioned bootstrap, Compose/Caddy, guarded host release tool, secret-file validation, and trial database role SQL. |
 | [`../scripts/lightsail/`](../scripts/lightsail/release.py) | Read-only inventory, local build/layer checks, plan inspection, and SSH release client. |
+| [`../tests/lightsail/`](../tests/lightsail/verify-local.py) | Disposable local TLS/Compose checks, safety tests, and synthetic-fixture preparation; excluded from the application image. |
 | `CyberSim-UI/scripts/lightsail-frontend.py` | Build a pinned static trial frontend, then explicitly upload only to the separate trial Amplify app after approval. |
 | [`../infra/aws-elasticbeanstalk/`](../infra/aws-elasticbeanstalk/README.md) | Preserved retired EB experiment. Never reuse its private state, variables, or saved plans here. Working production EB is separate. |
 
@@ -57,26 +58,69 @@ monitoring agent. Verify billing after a short live trial rather than assuming
 free-tier eligibility. Future production compute starts at $12/month while
 existing production RDS/Amplify remain; savings require eventual EB/ALB cleanup.
 
+## Private operator storage
+
+Use `$HOME/.local/share/cybersim/lightsail/test` for new trial operator files,
+outside all source checkouts. Set `CYBERSIM_PRIVATE_ROOT` to that absolute path
+in each operator shell. This is the working-file convention; it does not create
+the directory, move existing files, or configure a backup automatically.
+
+```text
+test/
+  terraform/    terraform.tfstate and backups, trial.tfvars, saved plans
+  access/       verified known_hosts and deployment.json
+  secrets/      runtime.env and temporary migration.env
+  releases/     backend/<commit>/ and frontend/<commit>/ archives/manifests
+```
+
+Create private directories with mode 0700 and files with mode 0600, using
+`umask 077`. Keep the private SSH key in the operator's existing key/agent setup.
+No permanent AWS credentials belong in this tree or on the host. Temporary local
+test artifacts may use `/private/tmp`; retain actual rollback releases in this
+private tree. Choose fresh release output directories for each build.
+
+Before provisioning, confirm this location is on encrypted local storage and
+choose an existing encrypted, recoverable backup destination. Preserve state
+and its backup after each approved Terraform change, plus access metadata,
+necessary recovery secrets, and retained release artifacts. Verify recovery
+access; another directory on the same disk is not a recovery backup. Plans and
+state may contain sensitive metadata even without explicit secret values.
+Record backup location/recovery instructions privately, never in Git. No new
+backup service or automatic upload is configured by this workflow.
+
+The preserved EB state/private files remain in their existing location. Do not
+move them or migrate any state as part of this trial's first initialization.
+
+The local backend and initialization override use Terraform's
+[documented local-backend configuration](https://developer.hashicorp.com/terraform/language/backend/local).
+
 ## Local preparation and plan review
 
 1. Resolve the production-dependency audit follow-up and review all source changes.
    Choose the real SSH public key and narrow IPv4 administrator CIDRs. Private
    keys stay with the operator/SSH agent and never enter Terraform.
-2. Initialize `infra/aws-lightsail/test/` with its committed provider lockfile.
-   Default state is local and private. Keep state/variables/plans backed up in
-   secure operator-controlled storage; do not commit or mix them with EB state.
+2. Initialize `infra/aws-lightsail/test/` with its committed provider lockfile
+   and local backend path in the private tree above. State is not kept inside
+   the checkout. Confirm that no trial state exists before first initialization;
+   if state already exists, stop and review its location and migration rather
+   than silently switching paths, using `-reconfigure`, or making a second state.
+   Do not commit or mix state/variables/plans with EB state.
    If an established remote backend is adopted, migrate only this root's state
    in an explicitly reviewed operation.
-3. Copy `terraform.tfvars.example` privately and replace both access placeholders.
+3. Copy `terraform.tfvars.example` to the private `terraform/trial.tfvars` and
+   replace both access placeholders.
    Plan the new root, then inspect its private JSON output. For example, from
    Backend:
 
    ```bash
-   terraform -chdir=infra/aws-lightsail/test init
+   umask 077
+   export CYBERSIM_PRIVATE_ROOT="$HOME/.local/share/cybersim/lightsail/test"
+   mkdir -p -m 0700 "$CYBERSIM_PRIVATE_ROOT/terraform" "$CYBERSIM_PRIVATE_ROOT/access" "$CYBERSIM_PRIVATE_ROOT/secrets" "$CYBERSIM_PRIVATE_ROOT/releases/backend" "$CYBERSIM_PRIVATE_ROOT/releases/frontend"
+   terraform -chdir=infra/aws-lightsail/test init -backend-config="path=$CYBERSIM_PRIVATE_ROOT/terraform/terraform.tfstate"
    terraform -chdir=infra/aws-lightsail/test fmt -check
    terraform -chdir=infra/aws-lightsail/test validate
-   terraform -chdir=infra/aws-lightsail/test plan -out=tfplan
-   terraform -chdir=infra/aws-lightsail/test show -json tfplan | python3 scripts/lightsail/inspect-plan.py -
+   terraform -chdir=infra/aws-lightsail/test plan -var-file="$CYBERSIM_PRIVATE_ROOT/terraform/trial.tfvars" -out="$CYBERSIM_PRIVATE_ROOT/terraform/tfplan"
+   terraform -chdir=infra/aws-lightsail/test show -json "$CYBERSIM_PRIVATE_ROOT/terraform/tfplan" | python3 scripts/lightsail/inspect-plan.py -
    ```
 
    Set a private shell umask before writing state/plans. The inspector is for the
@@ -86,16 +130,18 @@ existing production RDS/Amplify remain; savings require eventual EB/ALB cleanup.
 4. Prepare clean Backend and UI artifacts locally after committing reviewed code:
 
    ```bash
-   python3 scripts/lightsail/build.py --output /private/tmp/cybersim-backend-release
+   python3 scripts/lightsail/build.py --output "$CYBERSIM_PRIVATE_ROOT/releases/backend/FULL_BACKEND_COMMIT"
    ```
 
    From UI, with existing dependencies installed:
 
    ```bash
-   python3 scripts/lightsail-frontend.py build --output /private/tmp/cybersim-frontend-release
+   python3 scripts/lightsail-frontend.py build --output "$CYBERSIM_PRIVATE_ROOT/releases/frontend/FULL_UI_COMMIT"
    ```
 
-   Use fresh output directories. Backend builds use an allowlisted temporary
+   Replace the commit placeholders with the reviewed full source revisions and
+   use fresh output directories. Set `CYBERSIM_PRIVATE_ROOT` in the UI shell too.
+   Backend builds use an allowlisted temporary
    context, the actual `.dockerignore`, synthetic private-file canaries, layer
    inspection, a pinned base digest, and a non-root check. Archives include an
    image ID, checksum, architecture, and source revision. Dirty verification
@@ -156,7 +202,7 @@ Only after approval A:
 3. Save the public deployment metadata privately, for example:
 
    ```bash
-   terraform -chdir=infra/aws-lightsail/test output -json deployment > infra/aws-lightsail/test/deployment.json
+   terraform -chdir=infra/aws-lightsail/test output -json deployment > "$CYBERSIM_PRIVATE_ROOT/access/deployment.json"
    ```
 
    Verify the SSH host key through a trusted AWS/console channel and place it
@@ -190,9 +236,9 @@ Only after approval A:
    only for the exact action covered by approval A. Common arguments are:
 
    ```bash
-   python3 scripts/lightsail/release.py stage --config infra/aws-lightsail/test/deployment.json --known-hosts /PRIVATE/known_hosts --artifact /private/tmp/cybersim-backend-release
-   python3 scripts/lightsail/release.py secrets --config infra/aws-lightsail/test/deployment.json --known-hosts /PRIVATE/known_hosts --kind runtime --secret-file /PRIVATE/runtime.env
-   python3 scripts/lightsail/release.py secrets --config infra/aws-lightsail/test/deployment.json --known-hosts /PRIVATE/known_hosts --kind migration --secret-file /PRIVATE/migration.env
+   python3 scripts/lightsail/release.py stage --config "$CYBERSIM_PRIVATE_ROOT/access/deployment.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --artifact "$CYBERSIM_PRIVATE_ROOT/releases/backend/FULL_BACKEND_COMMIT"
+   python3 scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/deployment.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind runtime --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/runtime.env"
+   python3 scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/deployment.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind migration --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/migration.env"
    ```
 
    Remote files are installed root-owned/0600. The host validates exact test DB
@@ -219,7 +265,7 @@ Only after approval A:
 9. Upload the pinned frontend using UI's helper after approval:
 
    ```bash
-   python3 scripts/lightsail-frontend.py deploy --config ../CyberSim-Backend/infra/aws-lightsail/test/deployment.json --artifact /private/tmp/cybersim-frontend-release
+   python3 scripts/lightsail-frontend.py deploy --config "$CYBERSIM_PRIVATE_ROOT/access/deployment.json" --artifact "$CYBERSIM_PRIVATE_ROOT/releases/frontend/FULL_UI_COMMIT"
    ```
 
    Append `--execute` only when approved. The helper verifies account, trial

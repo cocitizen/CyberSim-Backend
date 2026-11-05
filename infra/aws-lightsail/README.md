@@ -54,9 +54,15 @@ and all existing production resources.
 Read-only AWS inventory and an initial create-only example plan have been
 prepared; the plan's SSH inputs are intentionally not deployable. Next: supply
 the actual operator public key/CIDRs, complete dependency-audit disposition and
-local verification, regenerate/review the real plan and pinned artifacts, then
-request approval A. Track cross-repository status in
+confirm encrypted state recovery storage, regenerate/review the real plan and
+pinned artifacts, then request approval A. Track cross-repository status in
 `CyberSim-UI/docs/cybersim-backlog.md`; live acceptance remains pending.
+
+Local-only verification helpers live in `tests/lightsail/`; operator commands
+remain in `scripts/lightsail/`. New trial state, access metadata, secrets, and
+retained releases use the external private working directory documented in the
+operator guide. Pass its state path to the local backend during initialization;
+do not move the preserved EB files or silently switch an existing trial state.
 
 No AWS applies, deployment, uploads, DNS changes, production migrations, traffic
 cutover, publication, or external communications are authorized. Prepare concrete
