@@ -1,14 +1,20 @@
-# Lightsail evaluation — preparation only
+# Lightsail evaluation — local implementation
 
-This directory reserves a separate infrastructure root for a Terraform-managed
-Lightsail evaluation alongside the working, manually managed Beanstalk system.
-No Lightsail Terraform configuration or deployment workflow has been implemented
-yet. Do not initialize this directory using the Beanstalk root's private files.
+This directory contains the isolated test Terraform root and versioned runtime
+for a Lightsail evaluation alongside working production Beanstalk. Provisioning,
+uploads, DNS changes, and deployment remain unapproved and have not been done.
+Never initialize it using the Beanstalk root's private files.
 
 The draft [migration plan](../../docs/plans/lightsail-migration.md) covers the
 path from this preparation through isolated testing, production readiness,
 cutover/rollback, and eventual Beanstalk cleanup. It records proposed acceptance
 targets and the separate approvals required for live changes.
+
+Use the [trial operator guide](../../docs/aws-lightsail-deployment.md) for actual
+layout, local validation, state/secrets handling, artifact preparation, guarded
+release commands, host maintenance/replacement, and the current cost estimate.
+`test/` owns eleven new trial resources. Regional peering is a separately
+approved [CLI prerequisite](peering/README.md), outside disposable state.
 
 ## Owner-reviewed scope — 2026-11-04
 
@@ -45,11 +51,12 @@ operator SSH access, and separate test hostnames. Scope database ingress to the
 instance's private address and account for replacement. Preserve shared peering
 and all existing production resources.
 
-Next: complete the plan's phase 1 baseline/input inventory, then implement
-isolated Terraform, repeatable bootstrap and release scripts, Compose/Caddy,
-migrations/reconnect preparation, local validation, and the detailed operating
-runbook. Keep implementation evidence here and track cross-repository status in
-`CyberSim-UI/docs/cybersim-backlog.md`.
+Read-only AWS inventory and an initial create-only example plan have been
+prepared; the plan's SSH inputs are intentionally not deployable. Next: supply
+the actual operator public key/CIDRs, complete dependency-audit disposition and
+local verification, regenerate/review the real plan and pinned artifacts, then
+request approval A. Track cross-repository status in
+`CyberSim-UI/docs/cybersim-backlog.md`; live acceptance remains pending.
 
 No AWS applies, deployment, uploads, DNS changes, production migrations, traffic
 cutover, publication, or external communications are authorized. Prepare concrete

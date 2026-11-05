@@ -1,0 +1,29 @@
+{
+  "tag": "lightsail@2026-11-04.1",
+  "scenario": "lightsail",
+  "revision": "2026-11-04.1",
+  "name": "Lightsail synthetic trial",
+  "exported_at": "2026-11-05T02:49:51.599Z",
+  "airtable": {
+    "base_id": null
+  },
+  "db": {
+    "latest_migration": "20260615000000_recommendations_to_array.js"
+  },
+  "git": {
+    "commit": "9da682a624adb1165d331e63a7ca078a0de48a34"
+  },
+  "counts": {
+    "system": 2,
+    "role": 2,
+    "mitigation": 2,
+    "response": 2,
+    "injection": 3,
+    "action": 2,
+    "curveball": 3,
+    "action_role": 3,
+    "injection_response": 2,
+    "location": 0,
+    "dictionary": 2
+  }
+}

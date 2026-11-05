@@ -1,0 +1,12 @@
+[
+  {
+    "id": 5,
+    "injection_id": "I1",
+    "response_id": "RP1"
+  },
+  {
+    "id": 6,
+    "injection_id": "I2",
+    "response_id": "RP2"
+  }
+]

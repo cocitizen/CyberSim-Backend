@@ -214,12 +214,7 @@ const changeMitigation = async ({ mitigationId, mitigationValue, gameId }) => {
       }
     }
   } catch (error) {
-    logger.error('changeMitigation ERROR: %s', error?.stack || error);
-    logger.error('changeMitigation context: %j', {
-      gameId,
-      mitigationId,
-      mitigationValue,
-    });
+    logger.error({ err: error }, 'changeMitigation failed');
 
     if (error.message === ERR_NOT_ENOUGH_BUDGET) {
       throw error;
@@ -291,7 +286,7 @@ const startSimulation = async (gameId) => {
     if (error.message === ERR_CANNOT_START_FINALIZED_GAME) {
       throw error;
     }
-    logger.error('startSimulation ERROR: %s', error?.stack || error);
+    logger.error({ err: error }, 'startSimulation failed');
     throw new Error(
       'Something went wrong starting the simulation. Please try again.',
     );
@@ -330,9 +325,9 @@ const pauseSimulation = async ({ gameId, finishSimulation = false }) => {
     });
   } catch (error) {
     if (finishSimulation) {
-      logger.error('finishSimulation ERROR: %s', error?.stack || error);
+      logger.error({ err: error }, 'finishSimulation failed');
     } else {
-      logger.error('pauseSimulation ERROR: %s', error?.stack || error);
+      logger.error({ err: error }, 'pauseSimulation failed');
     }
     throw new Error(
       'Something went wrong pausing the simulation. Please try again.',
@@ -519,13 +514,8 @@ const makeResponses = async ({
     }
     return getGame(gameId);
   } catch (error) {
-    logger.error('makeResponses ERROR: %s', error?.stack || error);
-    logger.error('makeResponses context: %j', {
-      gameId,
-      injectionId,
-      responseIds,
-      hasCustomResponse: !!customResponse,
-    });
+    logger.error({ err: error }, 'makeResponses failed');
+
     if (
       error.message === ERR_NOT_ENOUGH_BUDGET ||
       error.message === ERR_RESPONSE_NOT_ALLOWED
@@ -592,7 +582,7 @@ const deliverGameInjection = async ({ gameId, injectionId }) => {
       })
       .update({ delivered: true, delivered_at: getTimeTaken(game) });
   } catch (error) {
-    logger.error('deliverGameInjection ERROR: %s', error?.stack || error);
+    logger.error({ err: error }, 'deliverGameInjection failed');
     throw new Error(
       'Something went wrong delivering that event. Please try again.',
     );
@@ -624,10 +614,7 @@ const makeNonCorrectInjectionResponse = async ({
         ...(customResponse ? { custom_response: customResponse } : {}),
       });
   } catch (error) {
-    logger.error(
-      'makeNonCorrectInjectionResponse ERROR: %s',
-      error?.stack || error,
-    );
+    logger.error({ err: error }, 'makeNonCorrectInjectionResponse failed');
     throw new Error(
       'Something went wrong saving that response. Please try again.',
     );
@@ -688,7 +675,7 @@ const performAction = async ({ gameId, actionId }) => {
       action_id: actionId,
     });
   } catch (error) {
-    logger.error('performAction ERROR: %s', error?.stack || error);
+    logger.error({ err: error }, 'performAction failed');
     switch (error.message) {
       case 'Not enough budget':
         throw error;
@@ -741,7 +728,7 @@ const performCurveball = async ({ gameId, curveballId }) => {
       curveball_id: curveballId,
     });
   } catch (error) {
-    logger.error('performCurveball ERROR: %s', error?.stack || error);
+    logger.error({ err: error }, 'performCurveball failed');
     throw new Error(
       'Something went wrong triggering that curveball event. Please try again.',
     );

@@ -1,0 +1,39 @@
+x-database: &database
+  image: postgres:17-alpine
+  entrypoint: ["sh", "-ec"]
+  command:
+    - >-
+      cp /fixtures/$${CERT_KIND}.crt /tmp/server.crt;
+      cp /fixtures/$${CERT_KIND}.key /tmp/server.key;
+      chown postgres:postgres /tmp/server.crt /tmp/server.key;
+      chmod 600 /tmp/server.key;
+      exec docker-entrypoint.sh postgres
+      -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key
+  environment: &environment
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: synthetic-local-test-only
+    POSTGRES_DB: cybersim_test_lightsail
+  ports: ["127.0.0.1::5432"]
+  volumes: ["${CERT_DIR:?synthetic certificate directory required}:/fixtures:ro"]
+  tmpfs: ["/var/lib/postgresql/data"]
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U postgres -d cybersim_test_lightsail"]
+    interval: 1s
+    timeout: 3s
+    retries: 40
+services:
+  db_valid:
+    <<: *database
+    environment:
+      <<: *environment
+      CERT_KIND: valid
+  db_wrong_name:
+    <<: *database
+    environment:
+      <<: *environment
+      CERT_KIND: wrong-name
+  db_expired:
+    <<: *database
+    environment:
+      <<: *environment
+      CERT_KIND: expired

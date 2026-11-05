@@ -6,11 +6,13 @@ copy or reuse state, variables, saved plans, or credentials between them.
 | Directory | Status and scope |
 | --- | --- |
 | [`aws-elasticbeanstalk/`](aws-elasticbeanstalk/README.md) | Retired parallel Beanstalk experiment; preserved definitions and private local state. Does not manage working production. |
-| [`aws-lightsail/`](aws-lightsail/README.md) | Preparation for an isolated Lightsail evaluation alongside production. Implementation and live validation pending. |
+| [`aws-lightsail/`](aws-lightsail/README.md) | Isolated trial Terraform/runtime and operator workflow implemented locally; no provisioning/deployment performed. Live validation and production adoption pending. |
 
 The draft [Lightsail migration plan](../docs/plans/lightsail-migration.md)
 defines the phased evaluation, production cutover, rollback, and retirement
 criteria. Live changes require explicit approval at each relevant point.
+The [trial operator guide](../docs/aws-lightsail-deployment.md) documents actual
+commands, validation limits, and the separate shared-peering step.
 
 The Beanstalk root previously lived at `infra/terraform/`. Its directory was
 renamed in full, preserving ignored local files. No infrastructure was applied.

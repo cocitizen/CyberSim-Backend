@@ -313,6 +313,17 @@ isolated testing, production readiness, cutover/rollback, and eventual
 Beanstalk retirement. Working production remains on Beanstalk; no Lightsail
 deployment or cutover has been approved.
 
+See the [trial operator guide](docs/aws-lightsail-deployment.md) for the locally
+implemented Terraform/runtime and release workflow. New production-mode code
+requires `DB_SSL_CA_FILE` pointing to a readable trusted RDS CA bundle and
+certificate/hostname verification; `DB_URL` must not contain query parameters.
+Use `DB_TLS_MODE=disable` only for explicit local development/test databases.
+Lightsail serving requires `MIGRATE_ON_START=false`, `DEPLOYMENT_TARGET=lightsail`,
+exact HTTPS `UI_ORIGINS`, and an explicit `IMPORT_PASSWORD`. Existing default
+startup migration behavior is retained for non-Lightsail deployments, but the
+new TLS requirements must be configured and tested before any approved EB
+release. These source changes have not been deployed to working production.
+
 ## Airtable & Scenario Management
 
 See `docs/airtable-handbook.md`.

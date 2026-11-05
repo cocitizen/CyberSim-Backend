@@ -54,13 +54,13 @@ module.exports = (http) => {
         scenarioSlug,
         callback,
       ) => {
-        logger.info('CREATEGAME: %s', id);
+        logger.info('CREATEGAME');
         // scenarioSlug comes from the frontend (subdomain in prod,
         // REACT_APP_SCENARIO_SLUG in dev) and binds the game to its scenario.
         // A real frontend always sends one, so a missing slug means a broken or
         // non-standard client — reject rather than silently guessing a scenario.
         if (!scenarioSlug) {
-          logger.error('CREATEGAME: missing scenarioSlug for game %s', id);
+          logger.error('Game creation requires a scenario slug');
           return callback({
             error: 'No scenario specified — cannot create game.',
           });
@@ -82,7 +82,7 @@ module.exports = (http) => {
           // Log the real error so it appears in backend logs, then return a
           // user-facing message. Previously all errors returned "already exists"
           // which masked unrelated failures (e.g. missing scenario).
-          logger.error('CREATEGAME ERROR: %s', err?.message || err);
+          logger.error({ err }, 'Game creation failed');
           const message =
             err?.code === '23505'
               ? 'Game id already exists!'
@@ -97,7 +97,7 @@ module.exports = (http) => {
     socket.on(
       SocketEvents.JOINGAME,
       async (id, _, __, _scenarioSlug, callback) => {
-        logger.info('JOINGAME: %s', id);
+        logger.info('JOINGAME');
         try {
           const game = await getGame(id);
           if (!game) {
@@ -110,7 +110,7 @@ module.exports = (http) => {
           gameId = id;
           return callback({ game });
         } catch (error) {
-          logger.error('JOINGAME ERROR: %s', error);
+          logger.error({ err: error }, 'Game join failed');
           return callback({
             error: 'Something went wrong joining the game. Please try again.',
           });
@@ -121,14 +121,7 @@ module.exports = (http) => {
     socket.on(
       SocketEvents.CHANGEMITIGATION,
       async ({ id: mitigationId, value: mitigationValue }, callback) => {
-        logger.info(
-          'CHANGEMITIGATION: %s',
-          JSON.stringify({
-            mitigationId,
-            mitigationValue,
-            gameId,
-          }),
-        );
+        logger.info('CHANGEMITIGATION');
         try {
           const game = await changeMitigation({
             mitigationId,
@@ -144,7 +137,7 @@ module.exports = (http) => {
     );
 
     socket.on(SocketEvents.STARTSIMULATION, async (callback) => {
-      logger.info('STARTSIMULATION: %s', gameId);
+      logger.info('STARTSIMULATION');
       try {
         const game = await startSimulation(gameId);
         io.in(gameId).emit(SocketEvents.GAMEUPDATED, game);
@@ -155,7 +148,7 @@ module.exports = (http) => {
     });
 
     socket.on(SocketEvents.PAUSESIMULATION, async (callback) => {
-      logger.info('PAUSESIMULATION: %s', gameId);
+      logger.info('PAUSESIMULATION');
       try {
         const game = await pauseSimulation({ gameId });
         io.in(gameId).emit(SocketEvents.GAMEUPDATED, game);
@@ -166,7 +159,7 @@ module.exports = (http) => {
     });
 
     socket.on(SocketEvents.FINISHSIMULATION, async (callback) => {
-      logger.info('FINISHSIMULATION: %s', gameId);
+      logger.info('FINISHSIMULATION');
       try {
         const game = await pauseSimulation({ gameId, finishSimulation: true });
         io.in(gameId).emit(SocketEvents.GAMEUPDATED, game);
@@ -177,7 +170,7 @@ module.exports = (http) => {
     });
 
     socket.on(SocketEvents.RESTORESYSTEM, async ({ responseId }, callback) => {
-      logger.info('RESTORESYSTEM: %s', JSON.stringify({ responseId, gameId }));
+      logger.info('RESTORESYSTEM');
       try {
         const game = await makeResponses({ responseIds: [responseId], gameId });
         io.in(gameId).emit(SocketEvents.GAMEUPDATED, game);
@@ -190,10 +183,7 @@ module.exports = (http) => {
     socket.on(
       SocketEvents.DELIVERINJECTION,
       async ({ injectionId }, callback) => {
-        logger.info(
-          'DELIVERINJECTION: %s',
-          JSON.stringify({ gameId, injectionId }),
-        );
+        logger.info('DELIVERINJECTION');
         try {
           const game = await deliverGameInjection({
             gameId,
@@ -210,10 +200,7 @@ module.exports = (http) => {
     socket.on(
       SocketEvents.RESPONDTOINJECTION,
       async ({ injectionId, responseIds, customResponse }, callback) => {
-        logger.info(
-          'RESPONDTOINJECTION: %s',
-          JSON.stringify({ gameId, injectionId, responseIds, customResponse }),
-        );
+        logger.info('RESPONDTOINJECTION');
         try {
           const game = await makeResponses({
             gameId,
@@ -232,10 +219,7 @@ module.exports = (http) => {
     socket.on(
       SocketEvents.NONCORRECTRESPONDTOINJECTION,
       async ({ injectionId, customResponse }, callback) => {
-        logger.info(
-          'NONCORRECTRESPONDTOINJECTION: %s',
-          JSON.stringify({ gameId, injectionId, customResponse }),
-        );
+        logger.info('NONCORRECTRESPONDTOINJECTION');
         try {
           const game = await makeNonCorrectInjectionResponse({
             gameId,
@@ -251,7 +235,7 @@ module.exports = (http) => {
     );
 
     socket.on(SocketEvents.PERFORMACTION, async ({ actionId }, callback) => {
-      logger.info('PERFORMACTION: %s', JSON.stringify({ gameId, actionId }));
+      logger.info('PERFORMACTION');
       try {
         const game = await performAction({
           gameId,
@@ -267,10 +251,7 @@ module.exports = (http) => {
     socket.on(
       SocketEvents.PERFORMCURVEBALL,
       async ({ curveballId }, callback) => {
-        logger.info(
-          'PERFORMCURVEBALL: %s',
-          JSON.stringify({ gameId, curveballId }),
-        );
+        logger.info('PERFORMCURVEBALL');
         try {
           const game = await performCurveball({
             gameId,

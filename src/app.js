@@ -704,13 +704,14 @@ app.get(
 app.use((err, req, res, next) => {
   const status = err.statusCode || 500;
 
-  // Always log full details + stack
+  // Minimal structured diagnostics; request queries and exception stacks may
+  // contain credentials or participant-supplied data.
   logger.error({
     msg: 'Unhandled error',
     status,
     method: req.method,
-    path: req.originalUrl,
-    err: err?.stack || err,
+    path: req.path,
+    err,
   });
 
   // Client-safe response

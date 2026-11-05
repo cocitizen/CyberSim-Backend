@@ -12,8 +12,12 @@ const logger = pino({
   // on the parent logger — they're inherited by the child logger that
   // express-pino-logger creates, rather than being passed via options.
   serializers: {
-    req: (req) => ({ method: req.method, url: req.url }),
+    req: (req) => ({ method: req.method, url: req.url?.split('?')[0] }),
     res: (res) => ({ statusCode: res.statusCode }),
+    // Driver exceptions can contain connection strings or bound values.
+    err: (err) => ({
+      code: /^[A-Z0-9_]+$/.test(err?.code || '') ? err.code : 'UNCLASSIFIED',
+    }),
   },
   transport: !isProd
     ? {

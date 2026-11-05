@@ -1,0 +1,18 @@
+{
+	admin localhost:2019
+	# Error logs must not retain custom admin headers, query strings, or client IPs.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request delete
+			}
+		}
+	}
+}
+
+{$API_HOSTNAME} {
+	reverse_proxy backend:8080 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

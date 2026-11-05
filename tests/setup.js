@@ -1,9 +1,22 @@
 // tests/setup.js
 require('dotenv/config');
 
-if (!process.env.DB_URL || !process.env.DB_URL.includes('cybersim_test')) {
+let testDatabase;
+try {
+  testDatabase = new URL(process.env.DB_URL);
+} catch (_) {
   throw new Error(
-    `Refusing to run tests against non-test DB_URL: ${process.env.DB_URL}`,
+    'Database-reset tests require an explicitly configured local test database.',
+  );
+}
+if (
+  !['localhost', '127.0.0.1', '[::1]', 'db', 'db_valid', 'postgres'].includes(
+    testDatabase.hostname,
+  ) ||
+  !/^\/cybersim_test(?:_[a-z0-9]+)*$/.test(testDatabase.pathname)
+) {
+  throw new Error(
+    'Refusing database-reset tests: a disposable local cybersim_test database is required.',
   );
 }
 
@@ -16,8 +29,6 @@ async function verifyDatabaseConnection(database) {
     await database.raw('select 1');
   } catch (err) {
     console.error('\n❌ Cannot connect to the test database.\n');
-
-    console.error('DB_URL:', process.env.DB_URL);
 
     console.error('\nCommon causes:');
     console.error('• Docker/Postgres container is not running');

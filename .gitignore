@@ -35,6 +35,8 @@ yarn-debug.log*
 yarn-error.log*
 
 .npmrc
+*.env
+!*.env.example
 
 # Exports
 deploy.zip
@@ -60,3 +62,4 @@ eb-config-template-working-2026-03-23-smaller.json
 
 # Private infrastructure control-plane exports
 /infra/aws-elasticbeanstalk/eb-config-current.json
+/infra/aws-lightsail/test/deployment.json

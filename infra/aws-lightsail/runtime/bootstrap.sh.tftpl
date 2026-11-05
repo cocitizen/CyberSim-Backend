@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export DEBIAN_FRONTEND=noninteractive
+test "$(dpkg --print-architecture)" = amd64
+if test -f /etc/cybersim-environment; then
+  test "$(cat /etc/cybersim-environment)" = test
+fi
+apt-get update -qq
+apt-get install -y -qq ca-certificates curl gnupg python3 ufw postgresql-client
+install -m 0755 -d /etc/apt/keyrings
+curl --fail --silent --show-error --location https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod 0644 /etc/apt/keyrings/docker.asc
+printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable' > /etc/apt/sources.list.d/docker.list
+apt-get update -qq
+apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+install -m 0700 -d /opt/cybersim /opt/cybersim/bin /opt/cybersim/shared /opt/cybersim/releases
+printf '%s\n' test > /etc/cybersim-environment
+printf '%s\n' '${database_host}' > /opt/cybersim/expected-db-host
+printf '%s\n' '${compose_b64}' | base64 -d > /opt/cybersim/compose.yaml
+printf '%s\n' '${caddy_b64}' | base64 -d > /opt/cybersim/Caddyfile
+printf '%s\n' '${release_b64}' | base64 -d > /opt/cybersim/bin/release.sh
+printf '%s\n' '${secrets_b64}' | base64 -d > /opt/cybersim/bin/check-secrets.py
+printf '%s\n' '${roles_b64}' | base64 -d > /opt/cybersim/test-role.sql
+chmod 0700 /opt/cybersim/bin/release.sh /opt/cybersim/bin/check-secrets.py
+cat > /opt/cybersim/deployment.env <<'CONFIG'
+API_HOSTNAME=${api_hostname}
+UI_ORIGINS=${ui_origins}
+CONFIG
+curl --fail --silent --show-error --location https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem -o /opt/cybersim/shared/rds-ca.pem.next
+printf '%s\n' '${ca_sha256}  /opt/cybersim/shared/rds-ca.pem.next' | sha256sum --check --status
+chmod 0644 /opt/cybersim/shared/rds-ca.pem.next
+mv /opt/cybersim/shared/rds-ca.pem.next /opt/cybersim/shared/rds-ca.pem
+install -m 0755 -d /etc/docker
+printf '%s\n' '{"log-driver":"json-file","log-opts":{"max-size":"10m","max-file":"3"}}' > /etc/docker/daemon.json
+systemctl enable --now docker
+systemctl restart docker
+printf '%s\n' 'Unattended-Upgrade::Automatic-Reboot "false";' > /etc/apt/apt.conf.d/99cybersim-no-auto-reboot
+install -m 0755 -d /etc/systemd/journald.conf.d
+printf '%s\n' '[Journal]' 'SystemMaxUse=200M' 'RuntimeMaxUse=50M' > /etc/systemd/journald.conf.d/90-cybersim.conf
+systemctl restart systemd-journald
+printf '%s\n' 'PasswordAuthentication no' 'PermitRootLogin no' > /etc/ssh/sshd_config.d/90-cybersim.conf
+sshd -t
+systemctl reload ssh
+ufw default deny incoming
+ufw default allow outgoing
+ufw allow 80/tcp
+ufw allow 443/tcp
+for cidr in ${ssh_cidrs}; do ufw allow from "$cidr" to any port 22 proto tcp; done
+ufw --force enable
+dpkg-query -W docker-ce docker-compose-plugin > /opt/cybersim/bootstrap-packages.txt
+docker pull caddy:2-alpine@sha256:70b3180738b46cd88e49b300d790ae448a0aca3f58edef0f000bb57d619a9ab3
+printf '%s\n' 'Bootstrap complete. App, database setup, secrets, and DNS still require the approved trial release procedure.'

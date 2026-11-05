@@ -1,20 +1,5 @@
-require('dotenv').config();
+require('dotenv').config({ path: process.env.DOTENV_CONFIG_PATH || '.env' });
 
-module.exports = {
-  client: 'pg',
-  connection: {
-    connectionString: process.env.DB_URL,
-    ssl:
-      process.env.NODE_ENV === 'production'
-        ? { rejectUnauthorized: false }
-        : false,
-  },
+const { createDatabaseConfig } = require('./src/databaseConfig');
 
-  migrations: {
-    directory: './migrations',
-  },
-
-  seeds: {
-    directory: './seeds',
-  },
-};
+module.exports = createDatabaseConfig();

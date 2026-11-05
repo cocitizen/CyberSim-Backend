@@ -1,0 +1,17 @@
+[
+  {
+    "id": 6,
+    "action_id": "A1",
+    "role_id": "R1"
+  },
+  {
+    "id": 7,
+    "action_id": "A1",
+    "role_id": "R2"
+  },
+  {
+    "id": 8,
+    "action_id": "A2",
+    "role_id": "R2"
+  }
+]

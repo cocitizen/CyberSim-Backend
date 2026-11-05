@@ -3,16 +3,7 @@
 const { createServer } = require('http');
 const logger = require('./src/logger');
 
-const checkEnvironment = async () => {
-  const failures = [];
-
-  if (!process.env.NODE_ENV) failures.push(new Error('NODE_ENV must be set'));
-  if (!process.env.DB_URL) failures.push(new Error('DB_URL must be set'));
-
-  if (failures.length) {
-    throw new AggregateError(failures, 'Environment validation failed');
-  }
-};
+const startupPolicy = require('./src/startupPolicy');
 
 const formatDbConnectionError = (err) => {
   const message = err?.message || String(err);
@@ -27,7 +18,7 @@ const formatDbConnectionError = (err) => {
     message.includes('Timeout acquiring a connection') ||
     message.toLowerCase().includes('timeout')
   ) {
-    return 'Database connection timed out or was refused. Check that Elastic Beanstalk can reach RDS on port 5432, and verify VPC and security group rules.';
+    return 'Database connection timed out or was refused. Check that the backend can reach RDS on port 5432, and verify VPC and security group rules.';
   }
 
   if (message.includes('password authentication failed')) {
@@ -42,7 +33,7 @@ const formatDbConnectionError = (err) => {
     return 'Database SSL connection failed. Check PostgreSQL SSL settings and DB_URL configuration.';
   }
 
-  return `Database connection failed: ${message}`;
+  return 'Database connection failed. Check network, TLS, credentials, and database configuration.';
 };
 
 const checkDatabaseConnection = async (db) => {
@@ -54,20 +45,20 @@ const checkDatabaseConnection = async (db) => {
   }
 };
 
-const runDatabaseSetup = async (db) => {
+const runDatabaseSetup = async (db, migrateOnStart) => {
   try {
     if (process.env.NODE_ENV === 'test') {
       await db.migrate.rollback({}, true);
       await db.migrate.latest();
       await db.seed.run();
       logger.info('Database successfully reset');
-    } else {
+    } else if (migrateOnStart) {
       await db.migrate.latest();
       logger.info('Database migrations completed');
     }
   } catch (err) {
     throw new Error(
-      `Database migration failed: ${err?.message || String(err)}`,
+      'Database migration failed; inspect migration status using the runbook.',
     );
   }
 };
@@ -75,7 +66,7 @@ const runDatabaseSetup = async (db) => {
 (async () => {
   try {
     // Validate env first (before importing modules that may open handles)
-    await checkEnvironment();
+    const { migrateOnStart } = startupPolicy();
 
     const db = require('./src/models/db');
     const app = require('./src/app');
@@ -85,18 +76,18 @@ const runDatabaseSetup = async (db) => {
     await checkDatabaseConnection(db);
 
     // Then run migrations / test reset
-    await runDatabaseSetup(db);
+    await runDatabaseSetup(db, migrateOnStart);
 
     const port = process.env.PORT || 8080;
     const http = createServer(app);
-    createSocket(http);
+    const io = createSocket(http);
 
-    const server = http.listen(port, '0.0.0.0', () => {
+    http.listen(port, '0.0.0.0', () => {
       logger.info(`Server is running at port: ${port}`);
     });
 
     let shuttingDown = false;
-    const gracefulShutdown = () => {
+    const gracefulShutdown = async () => {
       logger.info('Got kill signal, starting graceful shutdown');
       if (shuttingDown) return;
       shuttingDown = true;
@@ -106,28 +97,30 @@ const runDatabaseSetup = async (db) => {
         process.exit(1);
       }, 10000);
 
-      server.close((err) => {
+      try {
+        // io.close also closes HTTP and the in-memory rooms. Clients must rejoin.
+        await new Promise((resolve) => io.close(resolve));
+        await db.destroy();
         clearTimeout(forceTimer);
-        if (err) {
-          logger.error({ err }, 'Error during graceful shutdown');
-          process.exit(1);
-        }
         logger.info('Graceful shutdown finished.');
         process.exit(0);
-      });
+      } catch (_) {
+        logger.error('Graceful shutdown failed.');
+        process.exit(1);
+      }
     };
 
     process.on('SIGTERM', gracefulShutdown);
     process.on('SIGINT', gracefulShutdown);
   } catch (err) {
-    console.error('Startup failure:', err);
-
-    logger.error({ err }, 'Startup failed');
-    if (err instanceof AggregateError && Array.isArray(err.errors)) {
-      err.errors.forEach((e, i) => {
-        logger.error({ err: e }, `Failure #${i + 1}`);
-      });
-    }
+    // Driver/configuration errors may contain a connection URL or password.
+    const code = /^[A-Z0-9_]+$/.test(err?.code || '')
+      ? err.code
+      : 'STARTUP_FAILED';
+    logger.error(
+      { code },
+      'Startup failed. Check configuration, database TLS/connectivity, and migration status using the runbook.',
+    );
 
     process.exit(1);
   }
