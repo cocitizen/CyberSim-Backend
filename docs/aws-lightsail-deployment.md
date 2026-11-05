@@ -112,6 +112,35 @@ on push. Its branch is `lightsail`, so the default Amplify URL and the proposed
 reversible trial choice; production Amplify remains unchanged.
 [AWS manual-deployment guidance](https://docs.aws.amazon.com/amplify/latest/userguide/manual-deploys.html)
 
+## Local verification evidence (2026-11-05)
+
+Backend implementation `056a3a6` and companion UI `35c7ab7` passed lint, the
+staged secret scan, 144 Backend tests, 26 UI tests, six Python guard tests,
+rendered bootstrap/release shell syntax, Python syntax, and changed Markdown
+links. Terraform validation and the refreshed authenticated example plan passed;
+the inspector confirmed exactly eleven creates and zero updates/deletes/imports.
+
+Clean-source artifacts are local only, in
+`/private/tmp/cybersim-lightsail-candidate` (backend archive/manifest) and
+`/private/tmp/cybersim-lightsail-frontend-candidate` (frontend archive/manifest).
+The backend image passed private-file canary checks across all image layers and
+a non-root check. The final image ran through the actual Compose/Caddy config
+against disposable synthetic TLS PostgreSQL: polling/WebSocket create, start,
+pause, and finish; restricted serving role; CORS and forwarded-header boundaries;
+disabled startup migrations; restart readiness; and credential-canary exclusion
+from proxy error logs all passed. Actual UI GameStore checks passed reconnect,
+room rejoin, snapshot refresh, subsequent updates, missing-game recovery, and a
+short twelve-client broadcast test. Owned disposable containers/volumes were
+removed. Existing local environment files and production data were not used.
+
+These are local integration checks, not live acceptance. ShellCheck was not
+available. AWS bootstrap, private peering/RDS access, public ACME, remote release
+and rollback, host replacement, Amplify browser workflows, sustained load, and
+the proposed observation period still require an approved deployment. Seven
+production dependency audit findings remain for separate applicability and
+remediation review before the public trial. Temporary artifact paths are not
+durable backups; rebuild from the recorded implementation commits if needed.
+
 ## Approved first provisioning and database setup
 
 Only after approval A:

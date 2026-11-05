@@ -504,14 +504,23 @@ Completed preparation and evidence:
   no critical). Remaining legacy Knex/CLI findings need a separate review; no
   risk acceptance or major upgrade is implied by this work.
 
-Final local checks and clean artifact builds are being completed against the
-reviewed source/dependency set; record their actual results in implementation
-commits. ShellCheck, a real AWS host bootstrap, public TLS/ACME, real private test
+Final local checks passed against Backend implementation `056a3a6` and companion
+UI implementation `35c7ab7`: 144 Backend tests, 26 UI tests, both linters, six
+Python guard tests, staged secret scan, rendered shell/Python syntax, and changed
+Markdown links. Clean backend image and frontend archive builds passed. The
+final image passed actual Compose/Caddy polling/WebSocket workflows, restricted
+database-role operation, TLS verification, CORS/header checks, restart recovery,
+and credential-canary exclusion from proxy errors. Real GameStore reconnect and
+short twelve-client checks also passed. The refreshed authenticated example
+plan still contains exactly eleven creates and no updates/deletes/imports.
+See the operator guide for artifact locations and verification limits.
+
+ShellCheck, a real AWS host bootstrap, public TLS/ACME, real private test
 RDS, Amplify/browser workflows, the two-hour load run/48-hour soak, remote
 release/rollback, and full host replacement remain unperformed.
 
-Next: complete local verification and dependency applicability/remediation
-review, obtain the real operator public key/CIDRs, and regenerate the exact
+Next: complete dependency applicability/remediation review, obtain the real
+operator public key/CIDRs, and regenerate the exact
 plan/artifacts. Present those plus the separately scoped peering/DNS/database
 steps for approval A. No apply, peering change, upload, deployment, production
 migration, cutover, push, or external communication has occurred.
