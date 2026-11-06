@@ -218,6 +218,18 @@ mocked import-error route test; the isolated 18-test route suite and a fresh
 full run passed without application changes. Its cause is unconfirmed and is
 tracked for development-test follow-up; no production request was involved.
 
+Clean-source candidate `f15eb349d4f5ff94d63f6553a106085b9e0d4ee2` is in
+`/private/tmp/cybersim-knex3-candidate` (archive and checksum/image-ID manifest).
+The non-root build and private-file canary/layer checks passed; the actual
+production install contains 157 dependencies and reports zero audit findings.
+An offline image inspection confirmed Knex 3.3.0/pg 8.23.1 and absence of all six
+legacy CLI-chain packages, Jest type definitions, and TypeScript. The clean
+candidate also passed real Compose/Caddy polling and WebSocket game operations,
+verified DB TLS, serving-role restrictions, CORS/forwarded-header checks,
+proxy-error credential redaction, and backend restart readiness. Disposable
+containers/volumes were removed. This artifact supersedes the earlier local
+backend candidate for trial preparation; no upload or deployment occurred.
+
 ## Approved first provisioning and database setup
 
 Only after approval A:

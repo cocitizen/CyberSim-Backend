@@ -591,6 +591,11 @@ to 157; all six packages behind the inherited findings leave the production
 install. They may remain under development tooling. Compatible security updates
 stay within selected existing package ranges; unrelated tooling majors remain
 separate work. The operator guide records final build/audit evidence.
+The clean `f15eb34` image passed the Compose/Caddy trial checks and offline
+package-exclusion inspection; its local artifact is
+`/private/tmp/cybersim-knex3-candidate`. The operator guide also records one
+intermittent mocked route-test failure whose isolated/fresh full reruns passed;
+its cause remains a development-test follow-up, not a claimed fix.
 
 Next: obtain the real operator public key/CIDRs, confirm the remaining trial
 inputs, and regenerate the exact
