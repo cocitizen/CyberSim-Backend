@@ -14,7 +14,7 @@ only. No pull requests have been created.
 | Phase | Current status |
 | --- | --- |
 | 1: baseline and trial inputs | Read-only AWS inventory and local release/schema identification complete. Operator access, final hostname assignment/DNS settings, state recovery location, and trial lifetime still need confirmation. Production-only schema/secret checks remain explicitly deferred to approval B. |
-| 2: local implementation | Implementation and proportionate local checks complete. Remaining dependency-audit disposition and a plan using actual approved access are required before approval A. |
+| 2: local implementation | Implementation and proportionate local checks complete. The Knex upgrade resolves the production audit findings; final artifacts and a plan using actual approved access are required before approval A. |
 | 3: isolated live trial | Not started; requires approval A. No AWS resources, DNS, uploads, or deployments changed. |
 | 4–6: production preparation, cutover, retirement | Not started; separate approvals and trial evidence required. |
 
@@ -324,9 +324,12 @@ falls back to unverified TLS or plaintext in the hosted configuration.
 
 ### Remaining preparation for approval A
 
-- [ ] Complete the seven remaining production-dependency audit findings'
-  applicability/remediation disposition. No accepted risk or major dependency
-  upgrade is implied by the local checks.
+- [x] Resolve the seven production-dependency audit findings by upgrading Knex
+  0.21.21 to 3.3.0 and removing its old CLI dependency chain from the production
+  install. Move Jest type definitions to development-only dependencies. The
+  production audit now reports zero findings; development-tool findings remain
+  separately tracked and are excluded from the production image. This is not
+  an assertion that the application has no vulnerabilities.
 - [ ] Close the outstanding trial inputs in phase 1, regenerate and inspect the
   plan with actual approved SSH access, and present the exact plan/artifacts,
   cost/lifetime, peering/DNS/database steps, and rollback for owner approval.
@@ -548,8 +551,8 @@ Completed preparation and evidence:
   guards, manual pinned Amplify release helper, and the operating/rollback guide.
 - Compatible HTTP/realtime dependency lockfile updates reduced the production
   audit from seventeen findings (one critical) to seven (five high, two moderate,
-  no critical). Remaining legacy Knex/CLI findings need a separate review; no
-  risk acceptance or major upgrade is implied by this work.
+  no critical). The subsequent owner-authorized Knex major upgrade resolves
+  those seven findings; see the dependency evidence below.
 
 Final local checks passed against Backend implementation `056a3a6` and companion
 UI implementation `35c7ab7`: 144 Backend tests, 26 UI tests, both linters, six
@@ -579,8 +582,18 @@ ShellCheck, a real AWS host bootstrap, public TLS/ACME, real private test
 RDS, Amplify/browser workflows, the two-hour load run/48-hour soak, remote
 release/rollback, and full host replacement remain unperformed.
 
-Next: complete dependency applicability/remediation review, obtain the real
-operator public key/CIDRs, and regenerate the exact
+Dependency follow-up: Knex 3.3.0 passes the full Backend suite and real reconnect
+checks. An old verified 0.21.21 image also initialized a disposable local schema
+and synthetic scenario; 3.3.0 reused its migration history/data with no pending
+migrations and passed real scenario export/import. No schema migration or
+application query rewrite was needed. Production dependencies drop from 306
+to 157; all six packages behind the inherited findings leave the production
+install. They may remain under development tooling. Compatible security updates
+stay within selected existing package ranges; unrelated tooling majors remain
+separate work. The operator guide records final build/audit evidence.
+
+Next: obtain the real operator public key/CIDRs, confirm the remaining trial
+inputs, and regenerate the exact
 plan/artifacts. Present those plus the separately scoped peering/DNS/database
 steps for approval A. No apply, peering change, upload, deployment, production
 migration, cutover, push, or external communication has occurred.

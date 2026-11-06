@@ -324,6 +324,13 @@ startup migration behavior is retained for non-Lightsail deployments, but the
 new TLS requirements must be configured and tested before any approved EB
 release. These source changes have not been deployed to working production.
 
+The local candidate uses Knex 3.3.0 (upgraded from 0.21.21). The library upgrade
+does not add or edit schema migrations. Tests cover the existing migration
+chain, gameplay, verified TLS, and a synthetic old-to-new database rehearsal;
+production schema compatibility still requires the separately approved
+preparation described in the plan. Jest type definitions are development-only
+and are excluded by the production image's `npm ci --omit=dev` installation.
+
 ## Airtable & Scenario Management
 
 See `docs/airtable-handbook.md`.

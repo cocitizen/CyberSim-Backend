@@ -53,7 +53,7 @@ and all existing production resources.
 
 Read-only AWS inventory and an initial create-only example plan have been
 prepared; the plan's SSH inputs are intentionally not deployable. Next: supply
-the actual operator public key/CIDRs, complete dependency-audit disposition and
+the actual operator public key/CIDRs, refresh the production dependency audit and
 confirm encrypted state recovery storage, regenerate/review the real plan and
 pinned artifacts, then request approval A. Track cross-repository status in
 `CyberSim-UI/docs/cybersim-backlog.md`; live acceptance remains pending.

@@ -11,6 +11,7 @@ From the Backend root, with existing dependencies and Docker available:
 python3 tests/lightsail/verify-local.py
 python3 tests/lightsail/verify-local.py --reconnect
 python3 tests/lightsail/verify-local.py --image /PRIVATE/backend-release
+python3 tests/lightsail/verify-local.py --knex-baseline /PRIVATE/verified-knex-0.21.21-release
 python3 -B -m unittest discover -s tests/lightsail -p 'test_*.py'
 ```
 
@@ -20,6 +21,14 @@ completion. It does not use existing local env files or AWS. `--full` also runs
 the normal Backend test suite against that owned disposable database.
 `--reconnect` needs the companion UI checkout and its existing dependencies;
 `--image` needs a verified local image artifact and the companion UI proxy check.
+
+`--knex-baseline` uses a previously verified clean amd64 image containing Knex
+0.21.21 to initialize the owned local schema and synthetic `lightsail` revision.
+It then checks Knex 3.3.0 against the same database: migration history/data are
+retained with no pending migrations, and real scenario export/import works.
+The old image must already be available locally; this option never pulls,
+deploys, or connects to an existing database. The baseline fixture is loaded
+inside the old image, and round-trip export files use a temporary directory.
 
 `--prepare-trial-scenario` invokes `prepare-test-scenario.js` to regenerate the
 tracked synthetic `lightsail@2026-11-04.1` revision. Use it intentionally and

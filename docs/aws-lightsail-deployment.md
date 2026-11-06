@@ -96,7 +96,7 @@ The local backend and initialization override use Terraform's
 
 ## Local preparation and plan review
 
-1. Resolve the production-dependency audit follow-up and review all source changes.
+1. Refresh the production-dependency audit and review all source changes.
    Choose the real SSH public key and narrow IPv4 administrator CIDRs. Private
    keys stay with the operator/SSH agent and never enter Terraform.
 2. Initialize `infra/aws-lightsail/test/` with its committed provider lockfile
@@ -182,10 +182,41 @@ removed. Existing local environment files and production data were not used.
 These are local integration checks, not live acceptance. ShellCheck was not
 available. AWS bootstrap, private peering/RDS access, public ACME, remote release
 and rollback, host replacement, Amplify browser workflows, sustained load, and
-the proposed observation period still require an approved deployment. Seven
-production dependency audit findings remain for separate applicability and
-remediation review before the public trial. Temporary artifact paths are not
+the proposed observation period still require an approved deployment. The
+original seven production findings have since been resolved by the Knex
+upgrade described below. Temporary artifact paths are not
 durable backups; rebuild from the recorded implementation commits if needed.
+
+## Dependency upgrade evidence (2026-11-05)
+
+The owner authorized testing Knex 0.21.21 to 3.3.0 and compatible dependency
+updates locally. Knex removes the obsolete CLI chain from production; Jest type
+definitions move to development-only dependencies. The production audit reports
+zero findings, with 157 production packages versus 306 before the change.
+Development-tool findings are separate and do not enter the production image;
+zero audit findings do not prove the absence of vulnerabilities.
+Selected compatible updates also move `pg` from 8.19.0 to 8.23.1 and patch the
+affected development dependency paths. The full audit falls from 40 to 31
+affected packages (four high, 21 moderate, six low, no critical); the remaining
+Jest/nodemon tooling work is tracked in the system backlog. No transitive major
+overrides or unrelated TypeScript/tooling majors are introduced.
+
+The full Backend suite (144 tests) and real Socket.IO/GameStore workflows passed
+on 3.3.0. The optional `--knex-baseline` rehearsal in
+[`tests/lightsail/verify-local.py`](../tests/lightsail/verify-local.py) also passed:
+the previously verified `056a3a6` image initialized the owned synthetic database
+with 0.21.21, then 3.3.0 preserved its migration history/content, found no pending
+migrations, and completed real scenario export/import. No application query or
+schema migration edits were required. This is not a production schema check or
+approval to release the change to EB.
+
+Final narrowed-lockfile validation passed 144 Backend tests, the 17 dedicated
+TLS/config/logging checks, real gameplay/reconnect/short twelve-client checks,
+the old-to-new database rehearsal, six Python guards, lint, and documentation
+checks. One earlier full run returned 404 instead of the expected 500 in a
+mocked import-error route test; the isolated 18-test route suite and a fresh
+full run passed without application changes. Its cause is unconfirmed and is
+tracked for development-test follow-up; no production request was involved.
 
 ## Approved first provisioning and database setup
 

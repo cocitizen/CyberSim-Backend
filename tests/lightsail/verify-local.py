@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Synthetic TLS integration and Backend tests; never reads an existing env file."""
 import argparse
+import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import urllib.request
@@ -61,6 +63,7 @@ def main():
     parser.add_argument("--reconnect", action="store_true", help="Exercise the actual UI GameStore, Backend and twelve real Socket.IO clients")
     parser.add_argument("--prepare-trial-scenario", action="store_true", help="Regenerate the checked-in synthetic lightsail scenario revision")
     parser.add_argument("--image", type=Path, help="Also boot the locally verified image artifact through the real Compose/Caddy configuration")
+    parser.add_argument("--knex-baseline", type=Path, help="Verified old-image artifact: rehearse the Knex upgrade on its existing synthetic schema before other checks")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="cybersim-lightsail-tls-") as tmp:
         directory = Path(tmp)
@@ -82,6 +85,23 @@ def main():
                         "LIGHTSAIL_TLS_EXPIRED_URL": urls["db_expired"],
                         "LIGHTSAIL_TLS_CA_FILE": str(directory / "ca.crt"),
                         "LIGHTSAIL_TLS_OTHER_CA_FILE": str(directory / "other-ca.crt")}
+            if args.knex_baseline:
+                baseline = json.loads((args.knex_baseline / "manifest.json").read_text())
+                if (baseline.get("dirty") is not False or baseline.get("context_and_layers_checked") is not True
+                        or baseline.get("platform") != "linux/amd64"
+                        or not re.fullmatch(r"sha256:[a-f0-9]{64}", baseline.get("image_id", ""))):
+                    raise SystemExit("A clean, verified amd64 baseline image is required.")
+                run(["docker", "run", "--rm", "--pull=never", "--read-only", "--cap-drop=ALL",
+                     "--security-opt=no-new-privileges:true", "--platform", "linux/amd64",
+                     "--network", f"cybersim-lightsail-test-{os.getpid()}_default",
+                     "-v", f"{directory}/ca.crt:/run/certs/ca.crt:ro",
+                     "-v", f"{ROOT}/tests/lightsail/verifyKnexUpgrade.js:/app/tests/lightsail/verifyKnexUpgrade.js:ro",
+                     "-e", "NODE_ENV=production", "-e", "DOTENV_CONFIG_PATH=/dev/null",
+                     "-e", "CYBERSIM_OWNED_LOCAL_TEST=1", "-e", "DB_TLS_MODE=verify-full",
+                     "-e", "DB_SSL_CA_FILE=/run/certs/ca.crt",
+                     "-e", "DB_URL=postgres://postgres:synthetic-local-test-only@db_valid:5432/cybersim_test_lightsail",
+                     baseline["image_id"], "node", "tests/lightsail/verifyKnexUpgrade.js", "baseline"], env)
+                run(["node", "tests/lightsail/verifyKnexUpgrade.js", "upgraded"], test_env)
             run(["node", "node_modules/jest/bin/jest.js", "--config", "jest.lightsail.config.js", "--runInBand"], test_env)
             if args.full:
                 run(["npm", "test", "--", "--silent"], test_env)
@@ -90,7 +110,6 @@ def main():
             if args.prepare_trial_scenario:
                 run(["node", "tests/lightsail/prepare-test-scenario.js"], test_env)
             if args.image:
-                import json
                 manifest = json.loads((args.image / "manifest.json").read_text())
                 run(["node", "tests/lightsail/prepareRuntimeRole.js"], test_env)
                 secret = directory / "runtime.env"
