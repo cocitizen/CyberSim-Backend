@@ -9,6 +9,12 @@ and the system backlog/decisions. The owner approves live changes and adoption.
 **Companion branches:** `codex/lightsail-deployment` in both repositories; local
 only. No pull requests have been created.
 
+The owner reaffirmed this trial direction on 2026-11-06. ECS/Fargate remains a
+candidate for future dynamic scaling, with no change to the active Lightsail
+implementation. The [system decision record](../../../CyberSim-UI/docs/decisions.md#should-lightsail-replace-the-working-beanstalk-deployment)
+owns that comparison and the separate, unaccepted transport-redesign proposal.
+Final trial inputs and exact live actions still require approval A.
+
 ## Where we are
 
 | Phase | Current status |
