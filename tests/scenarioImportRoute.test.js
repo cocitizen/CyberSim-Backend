@@ -11,6 +11,16 @@ jest.mock('../src/config', () => ({
 }));
 jest.mock('../src/logger', () => {
   const mockLogger = {
+    levels: {
+      values: {
+        trace: 10,
+        debug: 20,
+        info: 30,
+        warn: 40,
+        error: 50,
+        fatal: 60,
+      },
+    },
     info: jest.fn(),
     error: jest.fn(),
     warn: jest.fn(),
@@ -138,6 +148,16 @@ describe('POST /admin/scenarios/import', () => {
 
     jest.mock('../src/logger', () => {
       const mockLogger = {
+        levels: {
+          values: {
+            trace: 10,
+            debug: 20,
+            info: 30,
+            warn: 40,
+            error: 50,
+            fatal: 60,
+          },
+        },
         info: jest.fn(),
         error: jest.fn(),
         warn: jest.fn(),

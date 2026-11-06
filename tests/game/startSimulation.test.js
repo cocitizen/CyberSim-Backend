@@ -80,7 +80,7 @@ describe('Start Stimulation', () => {
       .where({ id: gameId })
       .update({ state: GameStates.ASSESSMENT });
 
-    await expect(startSimulation(gameId)).rejects.toThrowError(
+    await expect(startSimulation(gameId)).rejects.toThrow(
       /Cannot start finalized game/,
     );
   });

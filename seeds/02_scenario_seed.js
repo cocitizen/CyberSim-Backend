@@ -161,7 +161,6 @@ exports.seed = async (knex) => {
 
   const manifest = readJson(manifestPath);
 
-  // eslint-disable-next-line no-console
   console.log(
     `Loading scenario revision ${scenario}@${revision} from ${scenarioDir}`,
   );

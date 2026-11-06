@@ -530,6 +530,11 @@ branches. The [operator guide](../aws-lightsail-deployment.md) is the authority
 for current commands and operational limits; this plan retains production
 adoption/cutover as proposals.
 
+The subsequent [Backend dependency refresh](backend-dependency-refresh.md)
+updates the candidate to current stable runtime/tooling and Node 26 LTS as of
+2026-11-06. Its verification supersedes earlier Backend artifact versions below;
+no deployment is implied. UI React/build tooling remains a separate backlog item.
+
 Completed preparation and evidence:
 
 - Preserved Beanstalk IaC/private state; independent trial root and lockfile;

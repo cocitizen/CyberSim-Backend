@@ -140,6 +140,6 @@ describe('Change Mitigation', () => {
         mitigationValue: !state,
         gameId,
       }),
-    ).rejects.toThrowError(/Not enough budget/);
+    ).rejects.toThrow(/Not enough budget/);
   });
 });

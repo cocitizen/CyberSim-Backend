@@ -20,7 +20,7 @@ System-wide decisions and planned work also live in CyberSim-UI. See its `docs/d
 
 ## Requirements
 
-- Node.js (v22 recommended)
+- Node.js 26 LTS (`.nvmrc`; container pinned to 26.13.0)
 - Docker + Docker Compose (for local Postgres and container builds)
 - PostgreSQL (production)
 
@@ -330,6 +330,15 @@ chain, gameplay, verified TLS, and a synthetic old-to-new database rehearsal;
 production schema compatibility still requires the separately approved
 preparation described in the plan. Jest type definitions are development-only
 and are excluded by the production image's `npm ci --omit=dev` installation.
+
+The subsequent [Backend dependency refresh](docs/plans/backend-dependency-refresh.md)
+updates the remaining runtime and development tools to current stable releases,
+including Express 5, Pino 10/`pino-http` 11, Helmet 8, Yup 1, Jest 30, and
+ESLint 10 flat configuration. Express's own JSON middleware replaces the direct
+`body-parser` dependency; the deprecated Express Pino wrapper is removed.
+The existing enabled lint rules are retained. Source remains JavaScript. The unused Jest lint plugin and its
+TypeScript compiler peer chain are removed; no enabled lint rule depended on
+that plugin. These changes are local and require a separately approved release.
 
 ## Airtable & Scenario Management
 

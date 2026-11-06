@@ -36,7 +36,6 @@ async function main(argv = process.argv) {
     const scenarioSlug = args.slug || process.env.IMPORT_SCENARIO_SLUG;
 
     if (!scenarioSlug) {
-      // eslint-disable-next-line no-console
       console.error(
         'Error: scenario slug is required. Pass --slug <slug> or set IMPORT_SCENARIO_SLUG.',
       );
@@ -45,14 +44,12 @@ async function main(argv = process.argv) {
 
     const accessToken = process.env.AIRTABLE_ACCESS_TOKEN;
     if (!accessToken) {
-      // eslint-disable-next-line no-console
       console.error('Error: AIRTABLE_ACCESS_TOKEN is not set.');
       process.exit(1);
     }
 
     const baseId = getAirtableBaseId(scenarioSlug);
 
-    // eslint-disable-next-line no-console
     console.log(`Importing scenario "${scenarioSlug}" from Airtable...`);
 
     const result = await importScenarioFromAirtable({
@@ -61,9 +58,7 @@ async function main(argv = process.argv) {
       scenarioSlug,
     });
 
-    // eslint-disable-next-line no-console
     console.log(`Imported scenario: ${scenarioSlug}`);
-    // eslint-disable-next-line no-console
     console.log('Row counts:', result.counts);
   } finally {
     await db.destroy();
@@ -72,7 +67,6 @@ async function main(argv = process.argv) {
 
 if (require.main === module) {
   main().catch((err) => {
-    // eslint-disable-next-line no-console
     console.error(err);
     process.exit(1);
   });

@@ -47,11 +47,9 @@ async function main(argv = process.argv) {
       scenarioRevision,
     });
 
-    // eslint-disable-next-line no-console
     console.log(
       `Loaded scenario revision: ${result.scenarioSlug}@${result.scenarioRevision}`,
     );
-    // eslint-disable-next-line no-console
     console.log('Row counts:', result.counts);
   } finally {
     await db.destroy();
@@ -60,7 +58,6 @@ async function main(argv = process.argv) {
 
 if (require.main === module) {
   main().catch((err) => {
-    // eslint-disable-next-line no-console
     console.error(err);
     process.exit(1);
   });

@@ -1,6 +1,6 @@
 # Lightsail trial operator guide
 
-**Status, 2026-11-05:** local implementation and verification; no AWS resources
+**Status, 2026-11-06:** local implementation and verification; no AWS resources
 provisioned, peering enabled, uploads performed, or deployments made. Commands
 that change AWS, DNS, a remote host, or a database require the live-trial approval
 in the [migration plan](plans/lightsail-migration.md). This guide is trial-only;
@@ -229,6 +229,35 @@ verified DB TLS, serving-role restrictions, CORS/forwarded-header checks,
 proxy-error credential redaction, and backend restart readiness. Disposable
 containers/volumes were removed. This artifact supersedes the earlier local
 backend candidate for trial preparation; no upload or deployment occurred.
+
+## Backend runtime/tooling refresh (2026-11-06)
+
+The [Backend refresh plan](plans/backend-dependency-refresh.md) records the
+owner-authorized current stable runtime/dev package update. New Backend commands
+and images use Node 26 LTS (`.nvmrc`, package engines, pinned 26.13.0 Docker base).
+Select the matching runtime in the Backend shell; the unchanged UI checkout
+retains its own Node baseline. No system/default runtime was changed by testing.
+
+Express 5's JSON middleware replaces our direct body-parser dependency, and
+pino-http 11 replaces the deprecated Express Pino wrapper with the same minimal
+parent serializers. Tests now use current Jest/Supertest APIs. ESLint 10 flat
+configuration retains all 159 enabled baseline rules using maintained import
+tooling. The unused Jest lint plugin and its TypeScript compiler chain are
+removed; this JavaScript application does not need a compiler migration.
+
+The full 144-test Backend suite, real Socket.IO/UI reconnect checks, synthetic
+old-Knex database compatibility, TLS/config/logging checks, Python guards, lint,
+rule-retention and dependency-tree checks passed under Node 26. `npm outdated`
+reports no outdated direct dependencies. Production dependencies fall to 148
+with zero production audit findings. The full audit retains 23 affected dev
+packages (20 moderate, three low; zero high/critical) in current lint/test/watch
+tooling; the refresh plan records the disposition limits and follow-up.
+Do not replace maintained tools with EOL versions suggested by automatic audit
+fixes or infer vulnerability-free status from a zero production count.
+
+Final source-pinned image verification is recorded in the refresh plan. The
+previous `f15eb34` image remains historical evidence; rebuild the current source
+for any newly approved trial release. No release has been uploaded or deployed.
 
 ## Approved first provisioning and database setup
 

@@ -6,7 +6,7 @@
   "author": "Rolan Szoke (fwalkwithm@gmail.com)",
   "license": "ISC",
   "engines": {
-    "node": "22.x"
+    "node": "26.x"
   },
   "scripts": {
     "prepare": "husky || true",
@@ -16,7 +16,7 @@
     "secrets": "gitleaks protect --staged --verbose",
     "lint": "eslint .",
     "smoke": "bash scripts/smoke.sh",
-    "test": "cross-env DOTENV_CONFIG_PATH=.env.test node -r dotenv/config ./node_modules/.bin/jest --runInBand",
+    "test": "cross-env DOTENV_CONFIG_QUIET=true DOTENV_CONFIG_PATH=.env.test node -r dotenv/config ./node_modules/.bin/jest --runInBand",
     "migrate": "knex migrate:latest",
     "rollback": "knex migrate:rollback",
     "rebuild-db:schema": "knex migrate:rollback --all && knex migrate:latest",
@@ -30,33 +30,31 @@
     "build-deploy": "zip -r deploy.zip . -x \"node_modules/*\" -x \"*.env*\" -x \".git/*\" -x \"*.zip\" -x \".vscode/*\" -x \".claude/*\" -x \"infra/*\""
   },
   "dependencies": {
-    "airtable": "^0.11.2",
-    "body-parser": "^1.19.2",
+    "airtable": "^0.12.2",
     "cors": "^2.8.6",
-    "dotenv": "8.2.0",
-    "express": "^4.17.1",
-    "express-pino-logger": "5.0.0",
-    "helmet": "4.0.0",
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
+    "helmet": "^8.3.0",
     "knex": "^3.3.0",
-    "pg": "^8.3.0",
-    "pino": "6.5.0",
-    "socket.io": "^4.5.0",
-    "yup": "^0.32.11"
+    "pg": "^8.23.1",
+    "pino": "^10.4.0",
+    "pino-http": "^11.0.0",
+    "socket.io": "^4.8.4",
+    "yup": "^1.7.1"
   },
   "devDependencies": {
-    "@types/jest": "^26.0.8",
+    "@types/jest": "^30.0.0",
     "cross-env": "^10.1.0",
-    "eslint": "^7.32.0",
-    "eslint-config-airbnb-base": "^14.2.0",
-    "eslint-config-prettier": "^6.11.0",
-    "eslint-plugin-import": "^2.22.0",
-    "eslint-plugin-jest": "^23.20.0",
-    "eslint-plugin-prettier": "^3.1.4",
+    "eslint": "^10.14.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-import-x": "^4.17.1",
+    "eslint-plugin-prettier": "^5.5.7",
+    "globals": "^17.14.0",
     "husky": "^9.1.7",
-    "jest": "26.2.2",
-    "nodemon": "2.0.4",
-    "pino-pretty": "^4.8.0",
-    "prettier": "^2.0.5",
-    "supertest": "4.0.2"
+    "jest": "^30.5.2",
+    "nodemon": "^3.1.14",
+    "pino-pretty": "^13.2.0",
+    "prettier": "^3.9.10",
+    "supertest": "^7.3.1"
   }
 }

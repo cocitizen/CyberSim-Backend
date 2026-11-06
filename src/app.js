@@ -1,8 +1,7 @@
 const helmet = require('helmet');
 const express = require('express');
-const bodyParser = require('body-parser');
 const cors = require('cors');
-const expressPino = require('express-pino-logger');
+const pinoHttp = require('pino-http');
 const crypto = require('crypto');
 
 const logger = require('./logger');
@@ -89,7 +88,7 @@ function requireAdminPassword(req, res, next) {
 const app = express();
 
 // Wrap async route handlers so thrown errors reach the error middleware.
-// Express 4 does not catch async throws automatically.
+// Explicit forwarding is retained for consistent route error handling.
 const asyncRoute = (fn) => (req, res, next) =>
   Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -103,8 +102,8 @@ async function getScenarioRecords(tableName, scenarioSlug) {
 }
 
 app.use(helmet());
-app.use(expressPino({ logger }));
-app.use(bodyParser.json());
+app.use(pinoHttp({ logger, wrapSerializers: false }));
+app.use(express.json());
 app.use('/admin', requireHttps);
 
 app.use((req, res, next) => {

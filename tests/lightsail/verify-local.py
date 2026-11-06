@@ -145,22 +145,23 @@ def main():
                     assert json.load(response)["slug"] == "cso"
                 run(["node", str(ROOT.parent / "CyberSim-UI/scripts/verify-lightsail-proxy.cjs")],
                     {**test_env, "CYBERSIM_PROXY_URL": origin})
+                marker = "synthetic-proxy-credential-canary"
                 for path, headers, status in (("/admin/scenarios", {"X-Forwarded-Proto": "https"}, 403),
-                                               ("/scenario?scenarioSlug=cso", {"Origin": "https://forbidden.example.invalid"}, 500)):
+                                               ("/scenario?scenarioSlug=cso&password=" + marker,
+                                                {"Origin": "https://forbidden.example.invalid", "X-Admin-Password": marker}, 500)):
                     try:
                         urllib.request.urlopen(urllib.request.Request(origin + path, headers=headers), timeout=5)
                         raise AssertionError("Forbidden request unexpectedly succeeded")
                     except urllib.error.HTTPError as error:
                         assert error.code == status
                 run([*runtime, "stop", "backend"], runtime_env)
-                marker = "synthetic-proxy-credential-canary"
                 try:
                     urllib.request.urlopen(urllib.request.Request(origin + "/health?password=" + marker,
                                            headers={"X-Admin-Password": marker}), timeout=5)
                     raise AssertionError("Stopped backend unexpectedly remained available")
                 except urllib.error.HTTPError as error:
                     assert error.code == 502
-                logs = run([*runtime, "logs", "--no-color", "caddy"], runtime_env, capture=True)
+                logs = run([*runtime, "logs", "--no-color", "backend", "caddy"], runtime_env, capture=True)
                 assert marker not in logs.stdout + logs.stderr
                 run([*runtime, "up", "-d", "--wait", "--wait-timeout", "90", "backend", "caddy"], runtime_env)
                 print("Pinned non-root image, verified DB TLS, disabled startup migrations, Caddy proxy/header boundary, CORS, and restart readiness: passed.")
