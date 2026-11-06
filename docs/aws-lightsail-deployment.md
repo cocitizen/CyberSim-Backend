@@ -255,7 +255,13 @@ tooling; the refresh plan records the disposition limits and follow-up.
 Do not replace maintained tools with EOL versions suggested by automatic audit
 fixes or infer vulnerability-free status from a zero production count.
 
-Final source-pinned image verification is recorded in the refresh plan. The
+Clean implementation `5e5eed7` is verified in
+`/private/tmp/cybersim-backend-current-candidate`. The image/layer checks and
+actual Compose/Caddy REST, both Socket.IO transports, DB TLS/role restrictions,
+header/CORS boundaries, backend/proxy log canaries, and restart recovery passed;
+offline inspection confirmed the runtime versions and development-package
+exclusions. The [refresh plan](plans/backend-dependency-refresh.md#final-image-and-completion-evidence-2026-11-06)
+records its immutable identity and verification limits. The
 previous `f15eb34` image remains historical evidence; rebuild the current source
 for any newly approved trial release. No release has been uploaded or deployed.
 

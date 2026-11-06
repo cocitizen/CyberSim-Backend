@@ -1,6 +1,6 @@
 # Plan: refresh Backend dependencies
 
-**Status:** Local implementation/tests prepared; final image verification pending.
+**Status:** Completed locally; no live release authorized or performed.
 Authorized 2026-11-05; verification update 2026-11-06.
 **Scope:** Backend runtime and development packages, current stable releases,
 and a current Node LTS baseline. UI React/build-tool modernization is separate
@@ -35,12 +35,12 @@ the same local branch in CyberSim-UI.
 - [x] Run lint/format checks, full Backend tests against an owned disposable
   PostgreSQL instance, driver TLS checks, real Socket.IO/UI reconnect checks,
   and synthetic old-Knex-to-new-schema compatibility/scenario round-trip checks.
-- [ ] Build a clean pinned image, check private-file canaries/non-root identity,
+- [x] Build a clean pinned image, check private-file canaries/non-root identity,
   and run actual Compose/Caddy checks for REST, both Socket.IO transports,
   restricted DB role, header/CORS boundaries, redaction and restart readiness.
 - [x] Check full and production npm audits, outdated direct dependencies, and
   source/control-plane boundaries; record exceptions and live checks pending.
-- [ ] Commit locally and update authoritative plan/backlog/operator evidence.
+- [x] Commit locally and update authoritative plan/backlog/operator evidence.
 
 ## Sources and outstanding decisions
 
@@ -120,3 +120,29 @@ Removed direct packages: `body-parser`, `express-pino-logger`,
 `eslint-config-airbnb-base`, `eslint-plugin-import`, and `eslint-plugin-jest`.
 Body-parser remains a supported internal Express dependency; removal here means
 removing our redundant direct dependency, not deleting Express internals.
+
+## Final image and completion evidence (2026-11-06)
+
+Implementation commit: `5e5eed7eafc8` (full revision in the artifact manifest).
+Companion UI backlog commit: `fc7719c`; UI runtime/package files are unchanged.
+The clean amd64 artifact is `/private/tmp/cybersim-backend-current-candidate`.
+Its manifest records the archive checksum and immutable image ID:
+`sha256:9fd8bee17b8b185b93be5f9c12d09692c2331984b7ef1e60375dcd0616e7664b`.
+The temporary directory is local evidence, not a durable recovery backup.
+
+The build installed 148 production dependencies and reported zero audit findings.
+Private-file canary checks across image layers and the non-root check passed.
+Offline inspection confirmed Node 26.13.0, Express 5.3.0 and Pino 10.4.0, and
+absence of the deprecated Express Pino wrapper, TypeScript compiler, ESLint and
+Jest type definitions. Actual Compose/Caddy checks passed polling/WebSocket
+create/start/pause/finish, private verified database TLS, restricted serving
+role, disabled startup migrations, CORS and forwarded-header boundaries,
+credential-canary exclusion from both backend/proxy error logs, and restart
+readiness. All owned disposable containers/volumes were removed.
+
+Current source/lockfiles are committed locally and no image was pushed or
+uploaded. Live host/bootstrap, real AWS networking/RDS, public ACME, remote
+release/rollback, real Airtable import, browser acceptance, sustained load and
+host replacement remain outside these local checks. The Lightsail migration
+plan retains its separate live-trial and production approvals. Preserve the
+working EB system and its private state/artifacts; no live resources changed.
