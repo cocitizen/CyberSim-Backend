@@ -26,19 +26,29 @@ acceptance and approval B. Cross-repository work uses local branch
 
 ## Verified baseline and cost
 
-Read-only AWS control-plane inspection on 2026-11-04 confirmed the expected
+Read-only AWS control-plane inspection refreshed on 2026-11-06 confirmed the expected
 account/region and default VPC, private PostgreSQL 17.9 RDS on `db.t4g.micro`,
 and Ready/Green working production EB on release `cybersim-2026-06-17v1`.
 The older `cybersim-backend-clean` environment also exists and is outside this
 work. No production database connection or migration inspection was performed.
 Lightsail peering is disabled; no VPC peering connections were returned.
 
-An authenticated initial plan reported **11 creates, 0 changes, 0 destroys**.
-`inspect-plan.py` checked the complete expected resource set and create-only
-scope. That plan used an ephemeral public key and `203.0.113.10/32`, a reserved
-documentation address. It is a review example, **not deployable access**. Supply
-the real operator public key/CIDRs and regenerate the plan for approval A.
-Source changes after planning also require a new plan.
+The refreshed authenticated saved plan on 2026-11-06 reports **11 creates,
+0 changes, 0 destroys**, using the owner's approved existing RSA-2048 public key
+and current administrator IPv4 `/32`. `inspect-plan.py` checked the complete
+expected resource set and create-only scope. Additional inspection confirmed
+the public key matches, SSH is limited to that `/32`, no browser-SSH aliases or
+IPv6 rules exist, and the separate RDS is private/encrypted with AWS-managed
+owner credentials. Its ingress derives from the new host's private IP only.
+Terraform format/validate passed. No apply has run.
+
+The saved plan is `terraform/tfplan` under the private operator root below;
+its SHA-256 is
+`d55ca1fb14c825b990aaaebf1b489150fcc0d7137a760de198a83135f48617d5`.
+Access variables, plan output, and a sanitized summary are retained alongside
+it. Earlier placeholder-access plans are historical examples only. Recheck
+administrator IP and AWS state before execution; changed inputs/source or
+material cloud drift require a fresh reviewed plan.
 
 | New trial item | Estimated monthly base, USD |
 | --- | ---: |
@@ -64,6 +74,11 @@ Use `$HOME/.local/share/cybersim/lightsail/test` for new trial operator files,
 outside all source checkouts. Set `CYBERSIM_PRIVATE_ROOT` to that absolute path
 in each operator shell. This is the working-file convention; it does not create
 the directory, move existing files, or configure a backup automatically.
+The trial directories and approved `terraform/trial.tfvars` were created on
+2026-11-06 with restrictive permissions. After verifying no trial state or
+backend metadata existed, the root was initialized to the absolute private
+state path; no state migration or EB file changes were needed. Planning does
+not mean any resources have been provisioned.
 
 ```text
 test/
@@ -78,6 +93,14 @@ Create private directories with mode 0700 and files with mode 0600, using
 No permanent AWS credentials belong in this tree or on the host. Temporary local
 test artifacts may use `/private/tmp`; retain actual rollback releases in this
 private tree. Choose fresh release output directories for each build.
+
+Checksum-verified clean artifacts were retained here on 2026-11-06:
+Backend `releases/backend/5e5eed7eafc8cbceead5391a6e2df7c4fc01df7c/`
+(image `sha256:9fd8bee17b8b185b93be5f9c12d09692c2331984b7ef1e60375dcd0616e7664b`)
+and UI `releases/frontend/35c7ab73214432fe89a9cf14a11cd3d2d062657e/`.
+Their manifests record archive checksums. Later source commits changed
+documentation only; these are the previously validated code artifacts, not new
+builds or deployments. This local retention is not an off-host backup.
 
 Before provisioning, confirm this location is on encrypted local storage and
 choose an existing encrypted, recoverable backup destination. Preserve state

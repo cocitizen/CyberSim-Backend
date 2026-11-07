@@ -3,7 +3,7 @@
 **Status:** Local trial implementation prepared; live-trial approval pending.
 Production adoption remains proposed. No provisioning, deployment, publication,
 production database changes, or cutover authorized.
-**Prepared:** 2026-11-04; implementation update 2026-11-05
+**Prepared:** 2026-11-04; plan/access review updated 2026-11-06
 **Owners:** Backend owns infrastructure/runtime; UI owns frontend/reconnect work
 and the system backlog/decisions. The owner approves live changes and adoption.
 **Companion branches:** `codex/lightsail-deployment` in both repositories; local
@@ -19,16 +19,16 @@ Final trial inputs and exact live actions still require approval A.
 
 | Phase | Current status |
 | --- | --- |
-| 1: baseline and trial inputs | Read-only AWS inventory and local release/schema identification complete. Operator access, final hostname assignment/DNS settings, state recovery location, and trial lifetime still need confirmation. Production-only schema/secret checks remain explicitly deferred to approval B. |
-| 2: local implementation | Implementation and proportionate local checks complete. The Knex upgrade resolves the production audit findings; final artifacts and a plan using actual approved access are required before approval A. |
+| 1: baseline and trial inputs | Read-only AWS inventory refreshed; operator key/current IPv4 approved and private working storage initialized. Final hostname assignment/DNS settings, encrypted state recovery location, and trial lifetime remain open. Production-only schema/secret checks remain deferred to approval B. |
+| 2: local implementation | Implementation and local checks complete, production audit findings resolved. Validated artifacts retained privately; actual-access saved plan inspected: 11 creates, no updates/deletes/imports. Approval A remains pending. |
 | 3: isolated live trial | Not started; requires approval A. No AWS resources, DNS, uploads, or deployments changed. |
 | 4–6: production preparation, cutover, retirement | Not started; separate approvals and trial evidence required. |
 
 Checked phase 1/2 items below mean the stated inspection, local implementation,
 or local check is complete; they do not claim live validation. The operator
 guide records [verification evidence and limits](../aws-lightsail-deployment.md#local-verification-evidence-2026-11-05).
-Local work used explicit placeholder SSH inputs while outstanding trial choices
-remained open. No live prerequisite or approval was bypassed.
+Earlier local work used explicit placeholder SSH inputs. The 2026-11-06 saved
+plan uses actual owner-approved access; no live prerequisite or approval was bypassed.
 
 ## Result we want
 
@@ -123,7 +123,7 @@ trigger Amplify deployment. Prepare those actions for review first.
 - [ ] Before configuring test DNS, verify the relevant Cloudflare zone/proxy/TLS
   settings and existing frontend branch/origin conventions. Full production
   configuration and recovery-access inventory belongs to phase 4 before B/C.
-- [x] Identify the local trial candidate (`056a3a6`, companion UI `35c7ab7`) and
+- [x] Identify the local trial candidate (now Backend `5e5eed7`, companion UI `35c7ab7`) and
   repository migration level (`20260615000000_recommendations_to_array.js`).
   Exercise that schema locally using synthetic data. This is not confirmation
   of the production database's applied migrations; obtain the production schema
@@ -151,15 +151,19 @@ trigger Amplify deployment. Prepare those actions for review first.
   prepare a matching test revision rather than just renaming a scenario folder.
 - [x] Implement Ubuntu 24.04/amd64, off-host builds and SSH-delivered pinned
   image archives, and an independent private local trial state arrangement.
-  The example plan uses an ephemeral key/reserved CIDR and grants no real access.
+  The current saved plan uses owner-approved access; older placeholder plans
+  are historical examples only.
   The operator guide places new working files under
   `$HOME/.local/share/cybersim/lightsail/test`, outside the checkout; the local
   backend takes its absolute state path during initialization. No existing
   state/private file has been relocated.
-- [ ] Choose the real operator SSH public key and source IPv4 CIDRs, secure
-  state backup/recovery location, and short trial lifetime before the final
-  approval-A plan. Keep test and production state distinct; use an existing
-  suitable remote backend if available rather than building a state platform.
+- [x] Choose the real operator SSH public key and source IPv4 CIDRs. The owner
+  approved the existing default RSA-2048 public key and current `/32`; private
+  variables omit the key comment. No private key was read. Initialize the
+  independent private local backend after checking no trial state exists.
+- [ ] Confirm encrypted state backup/recovery location and short trial lifetime
+  before provisioning. Keep test and production state distinct; use an existing
+  suitable recovery destination rather than building a backup platform.
 
 **Exit:** baseline inventory and trial settings recorded; no cloud changes.
 
@@ -336,11 +340,14 @@ falls back to unverified TLS or plaintext in the hosted configuration.
   production audit now reports zero findings; development-tool findings remain
   separately tracked and are excluded from the production image. This is not
   an assertion that the application has no vulnerabilities.
-- [ ] Close the outstanding trial inputs in phase 1, regenerate and inspect the
-  plan with actual approved SSH access, and present the exact plan/artifacts,
+- [x] Regenerate and inspect the plan with actual approved SSH access; retain
+  the checksum-verified clean Backend and frontend artifacts privately. The
+  2026-11-06 plan has eleven creates, zero updates/deletes/imports; format,
+  validate, complete resource allowlist, firewall and private-RDS checks passed.
+  The operator guide records the plan hash and retained artifact identities.
+- [ ] Close the outstanding trial inputs in phase 1 and present the exact plan/artifacts,
   cost/lifetime, peering/DNS/database steps, and rollback for owner approval.
-  The existing authenticated example plan passed the create-only scope check,
-  but its placeholder access inputs are not deployable.
+  The saved plan does not authorize its application or any remote operation.
 
 **Local checks:** Terraform format/validate; inspect a fresh saved plan when
 authenticated read-only access is available; shell syntax and ShellCheck where
@@ -608,8 +615,9 @@ package-exclusion inspection; its local artifact is
 intermittent mocked route-test failure whose isolated/fresh full reruns passed;
 its cause remains a development-test follow-up, not a claimed fix.
 
-Next: obtain the real operator public key/CIDRs, confirm the remaining trial
-inputs, and regenerate the exact
-plan/artifacts. Present those plus the separately scoped peering/DNS/database
+Next: confirm hostname/DNS settings, encrypted recovery destination and trial
+lifetime. Actual operator access is approved, the private backend is initialized,
+and the exact plan/artifacts are retained and checked as described in the
+operator guide. Present those plus separately scoped peering/DNS/database
 steps for approval A. No apply, peering change, upload, deployment, production
 migration, cutover, push, or external communication has occurred.
