@@ -320,17 +320,26 @@ denial. The private denial matters because [Lightsail firewall rules apply only
 to the public interface](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html).
 This policy is a proposal requiring owner review; the existing host is unchanged.
 
-The private `terraform/access-repair-2026-11-13` plan proposes **3 adds, 1 change,
+The current private `terraform/access-repair-2026-11-13-r2` plan proposes **3 adds, 1 change,
 3 destroys**: replace the trial host with generation `02`, its public firewall
 resource and static-IP attachment, then update the test DB's private-IP ingress.
 The RDS instance/data, Amplify app/branch, static IP, operator key and DB security
 group are unchanged. A distinct generation avoids a duplicate-name failure
 with create-before-destroy. Its SHA-256 is
-`c11fde5a4dc389f4bbce4152eca72c787edeeafb202272e449d4aa5f9150f093`.
+`4e8daee617538a932cc879006e2c341c7b52eba3f55817afe33f3c4475c73a90`.
 Private `trial.tfvars` now records generation `02` and the current `/32`; prior
 inputs are retained as `trial-before-access-repair-2026-11-13.tfvars`. These are
 unapplied inputs. A local state copy was retained after the owner's first apply;
 it is not an off-host backup.
+
+Revision `r2` supersedes the earlier unapplied repair plan because the VPN exit
+changed again. Its only configuration difference is the public SSH `/32`;
+host inputs and the exact replacement/update scope are unchanged. Fresh reads
+still found generation `01`, no generation `02`, no Amplify deployment jobs,
+and neither custom test hostname resolving. Initial host-key enrollment is
+still absent. The default Amplify URL returning HTTP 200 is not proof the
+application has been uploaded. All retained resources remain no-op in the
+revision-2 plan; the only refreshed RDS metadata is its computed backup time.
 
 Checks passed: Terraform format/validate; exact repair resource/action allowlist;
 ten offline operator/network tests; bootstrap shell syntax. Actual comparison
@@ -343,8 +352,8 @@ After reviewing this policy and replacement scope, the owner can inspect/apply:
 cd /Users/cdoten/dev/CyberSim-Backend
 umask 077
 export CYBERSIM_PRIVATE_ROOT="$HOME/.local/share/cybersim/lightsail/test"
-terraform -chdir=infra/aws-lightsail/test show "$CYBERSIM_PRIVATE_ROOT/terraform/access-repair-2026-11-13"
-terraform -chdir=infra/aws-lightsail/test apply "$CYBERSIM_PRIVATE_ROOT/terraform/access-repair-2026-11-13"
+terraform -chdir=infra/aws-lightsail/test show "$CYBERSIM_PRIVATE_ROOT/terraform/access-repair-2026-11-13-r2"
+terraform -chdir=infra/aws-lightsail/test apply "$CYBERSIM_PRIVATE_ROOT/terraform/access-repair-2026-11-13-r2"
 ```
 
 Recheck the VPN exit before applying; a new exit requires a fresh plan with the
