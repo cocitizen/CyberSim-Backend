@@ -1,8 +1,9 @@
 # Lightsail evaluation — local implementation
 
 This directory contains the isolated test Terraform root and versioned runtime
-for a Lightsail evaluation alongside working production Beanstalk. Provisioning,
-uploads, DNS changes, and deployment remain unapproved and have not been done.
+for a Lightsail evaluation alongside working production Beanstalk. The owner
+provisioned the eleven trial resources, verified on 2026-11-13. Application
+deployment awaits SSH access/trust and the repair proposal in the operator guide.
 Never initialize it using the Beanstalk root's private files.
 
 The draft [migration plan](../../docs/plans/lightsail-migration.md) covers the
@@ -51,11 +52,11 @@ operator SSH access, and separate test hostnames. Scope database ingress to the
 instance's private address and account for replacement. Preserve shared peering
 and all existing production resources.
 
-Read-only AWS inventory and an initial create-only example plan have been
-prepared; the plan's SSH inputs are intentionally not deployable. Next: supply
-the actual operator public key/CIDRs, refresh the production dependency audit and
-confirm encrypted state recovery storage, regenerate/review the real plan and
-pinned artifacts, then request approval A. Track cross-repository status in
+The owner approved the isolated live trial and reserves Terraform applies for
+personal execution. An initial post-apply plan matched AWS with zero drift;
+a subsequent local SSH repair proposes one replacement host so changing VPN
+IPs no longer changes bootstrap. Review the operator guide's exact scope and
+security tradeoff before applying; its proposal has not changed AWS. Track cross-repository status in
 `CyberSim-UI/docs/cybersim-backlog.md`; live acceptance remains pending.
 
 Local-only verification helpers live in `tests/lightsail/`; operator commands
@@ -64,6 +65,6 @@ retained releases use the external private working directory documented in the
 operator guide. Pass its state path to the local backend during initialization;
 do not move the preserved EB files or silently switch an existing trial state.
 
-No AWS applies, deployment, uploads, DNS changes, production migrations, traffic
-cutover, publication, or external communications are authorized. Prepare concrete
-plans and changes for explicit owner approval before those actions.
+The agent must not execute Terraform apply. Production migration, cutover,
+cleanup, publication and external communications remain unauthorized. Isolated
+trial operations follow approval A and its target/security checks.

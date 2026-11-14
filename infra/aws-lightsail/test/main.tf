@@ -50,7 +50,6 @@ resource "aws_lightsail_instance" "backend" {
     api_hostname  = var.api_hostname
     ui_origins    = local.ui_origins
     database_host = aws_db_instance.trial.address
-    ssh_cidrs     = join(" ", sort(tolist(var.ssh_source_cidrs)))
     ca_sha256     = trimspace(file("${path.module}/../runtime/rds-ca.sha256"))
   }))}' | base64 -d | gzip -d > /root/cybersim-bootstrap.sh && bash /root/cybersim-bootstrap.sh"
   lifecycle { create_before_destroy = true }

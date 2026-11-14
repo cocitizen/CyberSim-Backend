@@ -46,7 +46,13 @@ ufw default deny incoming
 ufw default allow outgoing
 ufw allow 80/tcp
 ufw allow 443/tcp
-for cidr in ${ssh_cidrs}; do ufw allow from "$cidr" to any port 22 proto tcp; done
+# Lightsail owns the public SSH source allowlist, which can change without
+# replacing this host. Its firewall does not filter private/peered traffic;
+# preserve the host's SSH isolation from those networks explicitly.
+ufw deny from 10.0.0.0/8 to any port 22 proto tcp
+ufw deny from 172.16.0.0/12 to any port 22 proto tcp
+ufw deny from 192.168.0.0/16 to any port 22 proto tcp
+ufw allow from 0.0.0.0/0 to any port 22 proto tcp
 ufw --force enable
 dpkg-query -W docker-ce docker-compose-plugin > /opt/cybersim/bootstrap-packages.txt
 docker pull caddy:2-alpine@sha256:70b3180738b46cd88e49b300d790ae448a0aca3f58edef0f000bb57d619a9ab3

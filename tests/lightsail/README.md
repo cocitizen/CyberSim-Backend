@@ -39,3 +39,8 @@ receives the explicit owned-local-database guards.
 See the [operator guide](../../docs/aws-lightsail-deployment.md) for private
 storage, release instructions, recorded evidence, and the live checks that local
 verification cannot establish.
+
+`test_network_policy.py` captures the versioned bootstrap's UFW command arguments
+without executing a firewall. It checks effective public SSH allowlisting across
+Lightsail/UFW, denial of private/peered SSH and IPv6, and absence of operator CIDRs
+from host launch inputs. Live host/network verification remains required.

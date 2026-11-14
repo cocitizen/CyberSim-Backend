@@ -1,8 +1,11 @@
 # Lightsail trial operator guide
 
-**Status, 2026-11-06:** local implementation and verification; no AWS resources
-provisioned, peering enabled, uploads performed, or deployments made. Commands
-that change AWS, DNS, a remote host, or a database require the live-trial approval
+**Status, 2026-11-13:** the owner applied the isolated trial infrastructure.
+All eleven resources are present; the post-apply plan matched AWS with zero
+drift before the local repair below. Peering is enabled and private test RDS
+is available. Bootstrap, SSH trust, application deployment and public HTTPS
+remain unverified. A VPN/SSH repair is drafted for owner review and apply.
+Production changes remain outside the approval
 in the [migration plan](plans/lightsail-migration.md). This guide is trial-only;
 the scripts intentionally reject production targets.
 
@@ -26,29 +29,33 @@ acceptance and approval B. Cross-repository work uses local branch
 
 ## Verified baseline and cost
 
-Read-only AWS control-plane inspection refreshed on 2026-11-06 confirmed the expected
+Read-only AWS control-plane inspection refreshed on 2026-11-09 confirmed the expected
 account/region and default VPC, private PostgreSQL 17.9 RDS on `db.t4g.micro`,
 and Ready/Green working production EB on release `cybersim-2026-06-17v1`.
 The older `cybersim-backend-clean` environment also exists and is outside this
 work. No production database connection or migration inspection was performed.
-Lightsail peering is disabled; no VPC peering connections were returned.
+That inventory found peering disabled. On 2026-11-13, post-apply inspection
+confirmed peering enabled, test RDS available/private/encrypted, and ingress
+limited to the trial host's private `/32`. Working production EB remains
+Ready/Green on the same release. No production database connection was made.
 
-The refreshed authenticated saved plan on 2026-11-06 reports **11 creates,
+The refreshed authenticated saved plan on 2026-11-09 reports **11 creates,
 0 changes, 0 destroys**, using the owner's approved existing RSA-2048 public key
 and current administrator IPv4 `/32`. `inspect-plan.py` checked the complete
 expected resource set and create-only scope. Additional inspection confirmed
 the public key matches, SSH is limited to that `/32`, no browser-SSH aliases or
 IPv6 rules exist, and the separate RDS is private/encrypted with AWS-managed
 owner credentials. Its ingress derives from the new host's private IP only.
-Terraform format/validate passed. No apply has run.
+Terraform format/validate passed. The owner subsequently applied this plan.
 
-The saved plan is `terraform/tfplan` under the private operator root below;
+The completed initial plan is `terraform/tfplan-2026-11-09` under the private operator root below;
 its SHA-256 is
-`d55ca1fb14c825b990aaaebf1b489150fcc0d7137a760de198a83135f48617d5`.
+`45ca8b53fd611a91848cee8ed47d68d163c05e4052e5dac2981c310a3cd57c6e`.
 Access variables, plan output, and a sanitized summary are retained alongside
 it. Earlier placeholder-access plans are historical examples only. Recheck
 administrator IP and AWS state before execution; changed inputs/source or
 material cloud drift require a fresh reviewed plan.
+Do not reuse this initial-create plan after provisioning.
 
 | New trial item | Estimated monthly base, USD |
 | --- | ---: |
@@ -110,6 +117,11 @@ access; another directory on the same disk is not a recovery backup. Plans and
 state may contain sensitive metadata even without explicit secret values.
 Record backup location/recovery instructions privately, never in Git. No new
 backup service or automatic upload is configured by this workflow.
+
+On 2026-11-09 the owner confirmed an existing device backup routine. FileVault
+is enabled and `tmutil isexcluded` reports the private directory is included.
+Backup-destination encryption and restore access have not been independently
+verified; retain that recovery check. No additional backup service is proposed.
 
 The preserved EB state/private files remain in their existing location. Do not
 move them or migrate any state as part of this trial's first initialization.
@@ -288,9 +300,93 @@ records its immutable identity and verification limits. The
 previous `f15eb34` image remains historical evidence; rebuild the current source
 for any newly approved trial release. No release has been uploaded or deployed.
 
-## Approved first provisioning and database setup
+## Post-apply SSH repair proposal — 2026-11-13
 
-Only after approval A:
+The owner confirmed a VPN with changing exit IPs. The instance's public SSH
+rule still permits the earlier operator `/32`; the current exit differs, and
+SSH banner collection timed out. AWS returned an empty `hostKeys` list. No
+unknown host key was accepted, secrets retrieved, or database mutations run.
+The authenticated control-plane checks and a zero-drift post-apply plan passed;
+these establish resource state, not successful cloud-init or private SQL access.
+
+The current Terraform implementation embeds administrator CIDRs in user data.
+An IP-only change therefore proposes host replacement. The local repair removes
+those CIDRs from bootstrap and keeps the public source restriction solely in
+`aws_lightsail_instance_public_ports.backend`. UFW explicitly denies SSH from
+RFC1918/private networks before permitting public IPv4 SSH. Password/root login
+remain disabled, IPv6 remains disabled, and no browser-SSH alias is introduced.
+This preserves the effective public `/32` restriction and private-network SSH
+denial. The private denial matters because [Lightsail firewall rules apply only
+to the public interface](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html).
+This policy is a proposal requiring owner review; the existing host is unchanged.
+
+The private `terraform/access-repair-2026-11-13` plan proposes **3 adds, 1 change,
+3 destroys**: replace the trial host with generation `02`, its public firewall
+resource and static-IP attachment, then update the test DB's private-IP ingress.
+The RDS instance/data, Amplify app/branch, static IP, operator key and DB security
+group are unchanged. A distinct generation avoids a duplicate-name failure
+with create-before-destroy. Its SHA-256 is
+`c11fde5a4dc389f4bbce4152eca72c787edeeafb202272e449d4aa5f9150f093`.
+Private `trial.tfvars` now records generation `02` and the current `/32`; prior
+inputs are retained as `trial-before-access-repair-2026-11-13.tfvars`. These are
+unapplied inputs. A local state copy was retained after the owner's first apply;
+it is not an off-host backup.
+
+Checks passed: Terraform format/validate; exact repair resource/action allowlist;
+ten offline operator/network tests; bootstrap shell syntax. Actual comparison
+plans confirmed changing only administrator CIDRs leaves host inputs identical.
+These local checks do not prove the replacement's live firewall or bootstrap.
+
+After reviewing this policy and replacement scope, the owner can inspect/apply:
+
+```bash
+cd /Users/cdoten/dev/CyberSim-Backend
+umask 077
+export CYBERSIM_PRIVATE_ROOT="$HOME/.local/share/cybersim/lightsail/test"
+terraform -chdir=infra/aws-lightsail/test show "$CYBERSIM_PRIVATE_ROOT/terraform/access-repair-2026-11-13"
+terraform -chdir=infra/aws-lightsail/test apply "$CYBERSIM_PRIVATE_ROOT/terraform/access-repair-2026-11-13"
+```
+
+Recheck the VPN exit before applying; a new exit requires a fresh plan with the
+new `/32`. After this repair, changing that input should affect only the public
+firewall resource, without replacing the host. Maintain restrictive sources.
+Initial SSH host-key enrollment still needs an owner-approved trusted channel;
+the agent must not turn off host-key checking or silently use trust-on-first-use.
+Refresh private deployment metadata after replacement before using release tools.
+
+## First provisioning history and subsequent database setup
+
+Approval A was granted on 2026-11-09 for the isolated trial. The owner reserves
+Terraform apply for personal execution; the agent must not apply on their behalf.
+The owner completed initial provisioning before the 2026-11-13 checks above.
+The following initial commands are retained as history; do not reapply that
+completed saved plan. Use the separate reviewed repair plan for any replacement.
+
+From Backend, first verify the account is `592016371171` and inspect peering:
+
+```bash
+aws sts get-caller-identity --query Account --output text
+aws lightsail is-vpc-peered --region us-east-1
+```
+
+The pre-provisioning read found peering disabled. If setting up a new region
+where it is still disabled, the approved
+shared prerequisite is `aws lightsail peer-vpc --region us-east-1`; then verify
+`is-vpc-peered` is true. Retain the relationship during trial cleanup.
+Run the inspected saved plan using the private backend already initialized:
+
+```bash
+cd /Users/cdoten/dev/CyberSim-Backend
+umask 077
+export CYBERSIM_PRIVATE_ROOT="$HOME/.local/share/cybersim/lightsail/test"
+terraform -chdir=infra/aws-lightsail/test show -json "$CYBERSIM_PRIVATE_ROOT/terraform/tfplan-2026-11-09" | python3 scripts/lightsail/inspect-plan.py -
+terraform -chdir=infra/aws-lightsail/test apply "$CYBERSIM_PRIVATE_ROOT/terraform/tfplan-2026-11-09"
+```
+
+Do not use an old example plan or the EB root. If an apply fails, preserve its
+state and inspect what completed before generating another plan; do not rerun
+the initial-create inspector blindly against a partial deployment. After the
+operator finishes, verify the resulting state and continue the trial workflow:
 
 1. Recheck identity/peering and perform only the separately reviewed
    [regional peering step](../infra/aws-lightsail/peering/README.md). Confirm its
