@@ -41,6 +41,12 @@ storage, release instructions, recorded evidence, and the live checks that local
 verification cannot establish.
 
 `test_network_policy.py` captures the versioned bootstrap's UFW command arguments
-without executing a firewall. It checks effective public SSH allowlisting across
-Lightsail/UFW, denial of private/peered SSH and IPv6, and absence of operator CIDRs
+without executing a firewall. It checks console-only enrollment and default-closed public SSH,
+denial of private/peered SSH and IPv6, and absence of operator CIDRs
 from host launch inputs. Live host/network verification remains required.
+
+`test_session.py` checks account/environment and managed-node identity guards,
+private credential files, default dry runs, strict SSM tunnel targets, installer
+signature/failure handling, authenticated host-key collection and activation
+cleanup. These tests are synthetic; they do not enroll a node or prove a live
+session/file transfer.

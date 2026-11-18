@@ -1,22 +1,20 @@
 # Lightsail trial operator guide
 
-**Status, 2026-11-13:** the owner applied the isolated trial infrastructure.
-All eleven resources are present; the post-apply plan matched AWS with zero
-drift before the local repair below. Peering is enabled and private test RDS
-is available. Bootstrap, SSH trust, application deployment and public HTTPS
-remain unverified. A VPN/SSH repair is drafted for owner review and apply.
-Production changes remain outside the approval
-in the [migration plan](plans/lightsail-migration.md). This guide is trial-only;
-the scripts intentionally reject production targets.
+**Status:** the owner provisioned the original eleven trial resources and
+selected Session Manager for administration. Its implementation and reviewed
+migration plan are prepared; no new IAM role, activation, managed node or
+application release has been created by the agent. The owner runs Terraform
+applies personally. Start with the [Session Manager procedure](aws-lightsail-session-manager.md).
+Production changes remain outside trial approval.
 
 ## Layout and boundaries
 
 | Path | Purpose |
 | --- | --- |
-| [`../infra/aws-lightsail/test/`](../infra/aws-lightsail/test/main.tf) | Independent local Terraform state for eleven new trial resources: Lightsail key/host/firewall/static IP/attachment, private test RDS/subnet group/security group/ingress, Amplify app/branch. |
+| [`../infra/aws-lightsail/test/`](../infra/aws-lightsail/test/main.tf) | Independent local Terraform state for fourteen trial resources (including the three proposed SSM IAM resources): Lightsail key/host/firewall/static IP/attachment, private test RDS/subnet group/security group/ingress, Amplify app/branch. |
 | [`../infra/aws-lightsail/peering/`](../infra/aws-lightsail/peering/README.md) | Separately approved regional peering procedure, outside disposable Terraform state; provider 5.100.0 does not model this Lightsail operation. |
-| [`../infra/aws-lightsail/runtime/`](../infra/aws-lightsail/runtime/compose.yaml) | Versioned bootstrap, Compose/Caddy, guarded host release tool, secret-file validation, and trial database role SQL. |
-| [`../scripts/lightsail/`](../scripts/lightsail/release.py) | Read-only inventory, local build/layer checks, plan inspection, and SSH release client. |
+| [`../infra/aws-lightsail/runtime/`](../infra/aws-lightsail/runtime/compose.yaml) | Versioned bootstrap, Compose/Caddy, guarded host release/enrollment tools, secret-file validation, and trial database role SQL. |
+| [`../scripts/lightsail/`](../scripts/lightsail/release.py) | Inventory/build/plan tools, guarded SSM enrollment/discovery/trust helpers, and tunneled release client. |
 | [`../tests/lightsail/`](../tests/lightsail/verify-local.py) | Disposable local TLS/Compose checks, safety tests, and synthetic-fixture preparation; excluded from the application image. |
 | `CyberSim-UI/scripts/lightsail-frontend.py` | Build a pinned static trial frontend, then explicitly upload only to the separate trial Amplify app after approval. |
 | [`../infra/aws-elasticbeanstalk/`](../infra/aws-elasticbeanstalk/README.md) | Preserved retired EB experiment. Never reuse its private state, variables, or saved plans here. Working production EB is separate. |
@@ -67,7 +65,7 @@ Do not reuse this initial-create plan after provisioning.
 
 The bundle and RDS rates were checked through AWS metadata/Pricing API on
 2026-11-04; the secret rate is from [AWS Secrets Manager pricing](https://aws.amazon.com/secrets-manager/pricing/).
-This excludes Amplify hosting/storage/transfer, secret API calls, backup/snapshot
+This excludes SSM session/command usage, Amplify hosting/storage/transfer, secret API calls, backup/snapshot
 overages, any cross-AZ/network charges, taxes, and the unchanged production bill.
 Trial RDS is a temporary extra. An attached static IP adds no separate Lightsail
 charge; this root creates no host snapshots, ALB, NAT gateway, registry, or paid
@@ -97,7 +95,8 @@ test/
 
 Create private directories with mode 0700 and files with mode 0600, using
 `umask 077`. Keep the private SSH key in the operator's existing key/agent setup.
-No permanent AWS credentials belong in this tree or on the host. Temporary local
+No static IAM user access keys belong in this tree or on the host. SSM's managed
+node identity is root-owned and separate from application credentials. Temporary local
 test artifacts may use `/private/tmp`; retain actual rollback releases in this
 private tree. Choose fresh release output directories for each build.
 
@@ -132,7 +131,7 @@ The local backend and initialization override use Terraform's
 ## Local preparation and plan review
 
 1. Refresh the production-dependency audit and review all source changes.
-   Choose the real SSH public key and narrow IPv4 administrator CIDRs. Private
+   Choose the existing public key for SSH inside SSM and review temporary console enrollment. Private
    keys stay with the operator/SSH agent and never enter Terraform.
 2. Initialize `infra/aws-lightsail/test/` with its committed provider lockfile
    and local backend path in the private tree above. State is not kept inside
@@ -143,7 +142,7 @@ The local backend and initialization override use Terraform's
    If an established remote backend is adopted, migrate only this root's state
    in an explicitly reviewed operation.
 3. Copy `terraform.tfvars.example` to the private `terraform/trial.tfvars` and
-   replace both access placeholders.
+   set the public key and the reviewed console-enrollment flag.
    Plan the new root, then inspect its private JSON output. For example, from
    Backend:
 
@@ -300,121 +299,41 @@ records its immutable identity and verification limits. The
 previous `f15eb34` image remains historical evidence; rebuild the current source
 for any newly approved trial release. No release has been uploaded or deployed.
 
-## Post-apply SSH repair proposal — 2026-11-13
+## Administrative access: Session Manager selected
 
-The owner confirmed a VPN with changing exit IPs. The instance's public SSH
-rule still permits the earlier operator `/32`; the current exit differs, and
-SSH banner collection timed out. AWS returned an empty `hostKeys` list. No
-unknown host key was accepted, secrets retrieved, or database mutations run.
-The authenticated control-plane checks and a zero-drift post-apply plan passed;
-these establish resource state, not successful cloud-init or private SQL access.
+The owner selected AWS Session Manager after evaluating changing VPN exits.
+Follow the [enrollment, verification and console-closure procedure](aws-lightsail-session-manager.md).
+It replaces source-IP-based administration with authenticated outbound
+management. Releases retain strict SSH key/host verification inside the SSM
+tunnel. The node role cannot read application parameters or secrets.
 
-The current Terraform implementation embeds administrator CIDRs in user data.
-An IP-only change therefore proposes host replacement. The local repair removes
-those CIDRs from bootstrap and keeps the public source restriction solely in
-`aws_lightsail_instance_public_ports.backend`. UFW explicitly denies SSH from
-RFC1918/private networks before permitting public IPv4 SSH. Password/root login
-remain disabled, IPv6 remains disabled, and no browser-SSH alias is introduced.
-This preserves the effective public `/32` restriction and private-network SSH
-denial. The private denial matters because [Lightsail firewall rules apply only
-to the public interface](https://docs.aws.amazon.com/lightsail/latest/userguide/understanding-firewall-and-port-mappings-in-amazon-lightsail.html).
-This policy is a proposal requiring owner review; the existing host is unchanged.
-
-The current private `terraform/access-repair-2026-11-13-r2` plan proposes **3 adds, 1 change,
-3 destroys**: replace the trial host with generation `02`, its public firewall
-resource and static-IP attachment, then update the test DB's private-IP ingress.
-The RDS instance/data, Amplify app/branch, static IP, operator key and DB security
-group are unchanged. A distinct generation avoids a duplicate-name failure
-with create-before-destroy. Its SHA-256 is
-`4e8daee617538a932cc879006e2c341c7b52eba3f55817afe33f3c4475c73a90`.
-Private `trial.tfvars` now records generation `02` and the current `/32`; prior
-inputs are retained as `trial-before-access-repair-2026-11-13.tfvars`. These are
-unapplied inputs. A local state copy was retained after the owner's first apply;
-it is not an off-host backup.
-
-Revision `r2` supersedes the earlier unapplied repair plan because the VPN exit
-changed again. Its only configuration difference is the public SSH `/32`;
-host inputs and the exact replacement/update scope are unchanged. Fresh reads
-still found generation `01`, no generation `02`, no Amplify deployment jobs,
-and neither custom test hostname resolving. Initial host-key enrollment is
-still absent. The default Amplify URL returning HTTP 200 is not proof the
-application has been uploaded. All retained resources remain no-op in the
-revision-2 plan; the only refreshed RDS metadata is its computed backup time.
-
-Checks passed: Terraform format/validate; exact repair resource/action allowlist;
-ten offline operator/network tests; bootstrap shell syntax. Actual comparison
-plans confirmed changing only administrator CIDRs leaves host inputs identical.
-These local checks do not prove the replacement's live firewall or bootstrap.
-
-After reviewing this policy and replacement scope, the owner can inspect/apply:
-
-```bash
-cd /Users/cdoten/dev/CyberSim-Backend
-umask 077
-export CYBERSIM_PRIVATE_ROOT="$HOME/.local/share/cybersim/lightsail/test"
-terraform -chdir=infra/aws-lightsail/test show "$CYBERSIM_PRIVATE_ROOT/terraform/access-repair-2026-11-13-r2"
-terraform -chdir=infra/aws-lightsail/test apply "$CYBERSIM_PRIVATE_ROOT/terraform/access-repair-2026-11-13-r2"
-```
-
-Recheck the VPN exit before applying; a new exit requires a fresh plan with the
-new `/32`. After this repair, changing that input should affect only the public
-firewall resource, without replacing the host. Maintain restrictive sources.
-Initial SSH host-key enrollment still needs an owner-approved trusted channel;
-the agent must not turn off host-key checking or silently use trust-on-first-use.
-Refresh private deployment metadata after replacement before using release tools.
+The earlier `access-repair-2026-11-13` and `access-repair-2026-11-13-r2` plans
+are superseded; do not apply them. Their local bootstrap repair exposed the
+coupling between public IP rules and host replacement. Current code removes
+public administrator CIDRs entirely. The initial post-provisioning plan had
+zero drift; later SSM changes are deliberately unapplied. RDS, Amplify and the
+static IP remain retained by the SSM migration plan.
 
 ## First provisioning history and subsequent database setup
 
-Approval A was granted on 2026-11-09 for the isolated trial. The owner reserves
-Terraform apply for personal execution; the agent must not apply on their behalf.
-The owner completed initial provisioning before the 2026-11-13 checks above.
-The following initial commands are retained as history; do not reapply that
-completed saved plan. Use the separate reviewed repair plan for any replacement.
+Approval A covers the isolated trial. The owner completed initial provisioning
+and personally executes every Terraform apply. The old initial-create and
+IP-repair plans are historical; do not reapply them. Complete the current
+Session Manager migration and verify native access, host trust and tunneled
+staging, then close browser enrollment access before delivering app secrets.
+The remaining application/database sequence is:
 
-From Backend, first verify the account is `592016371171` and inspect peering:
 
-```bash
-aws sts get-caller-identity --query Account --output text
-aws lightsail is-vpc-peered --region us-east-1
-```
+1. Confirm account/region and that shared Lightsail peering remains enabled.
+   Inspect private routes; never tie shared peering removal to trial destruction.
+2. Inspect generation `02` bootstrap, Online managed-node identity, restricted
+   firewall and the absence of public port 22 after enrollment closure. Public
+   backend/database ports remain unpublished; IPv6 remains disabled.
+3. Use the verified `access/management.json` and SSM-collected `access/known_hosts`
+   from the Session Manager procedure. Raw Terraform `deployment` output is the
+   input for enrollment/discovery, not a complete release-client configuration.
+   No automatic host-key acceptance is permitted.
 
-The pre-provisioning read found peering disabled. If setting up a new region
-where it is still disabled, the approved
-shared prerequisite is `aws lightsail peer-vpc --region us-east-1`; then verify
-`is-vpc-peered` is true. Retain the relationship during trial cleanup.
-Run the inspected saved plan using the private backend already initialized:
-
-```bash
-cd /Users/cdoten/dev/CyberSim-Backend
-umask 077
-export CYBERSIM_PRIVATE_ROOT="$HOME/.local/share/cybersim/lightsail/test"
-terraform -chdir=infra/aws-lightsail/test show -json "$CYBERSIM_PRIVATE_ROOT/terraform/tfplan-2026-11-09" | python3 scripts/lightsail/inspect-plan.py -
-terraform -chdir=infra/aws-lightsail/test apply "$CYBERSIM_PRIVATE_ROOT/terraform/tfplan-2026-11-09"
-```
-
-Do not use an old example plan or the EB root. If an apply fails, preserve its
-state and inspect what completed before generating another plan; do not rerun
-the initial-create inspector blindly against a partial deployment. After the
-operator finishes, verify the resulting state and continue the trial workflow:
-
-1. Recheck identity/peering and perform only the separately reviewed
-   [regional peering step](../infra/aws-lightsail/peering/README.md). Confirm its
-   resulting routes. Never tie shared peering removal to trial destruction.
-2. Apply only the newly approved trial plan. Wait for RDS and host bootstrap;
-   a Terraform-created instance is not proof cloud-init finished. Inspect
-   cloud-init status and `/opt/cybersim/bootstrap-packages.txt` through verified
-   SSH. Confirm the host is amd64 and its firewall admits only HTTP/HTTPS and
-   the approved SSH sources. The backend port is not published; IPv6 is disabled.
-3. Save the public deployment metadata privately, for example:
-
-   ```bash
-   terraform -chdir=infra/aws-lightsail/test output -json deployment > "$CYBERSIM_PRIVATE_ROOT/access/deployment.json"
-   ```
-
-   Verify the SSH host key through a trusted AWS/console channel and place it
-   in a private known-hosts file. The release client uses strict checking and
-   batch authentication through the existing SSH agent; it never accepts an
-   unknown host key automatically.
 4. Prepare two local mode-0600, single-line env files outside the checkout.
    Do not shell-source them, shell-quote values, or paste real values into chat,
    command history, documentation, or reports. Percent-encode URL passwords.
@@ -434,7 +353,8 @@ operator finishes, verify the resulting state and continue the trial workflow:
 
    Retrieve the RDS-managed master secret only through the authenticated
    operator's approved private process. No secret-value Terraform data source
-   or permanent host AWS credential is used. Master credentials may rotate;
+   or host application AWS credential is used. SSM has a separate managed-node
+   identity with no application-secret access. Master credentials may rotate;
    retrieve the current value for later operations. Runtime role rotation and
    secure off-host recovery copies are operator responsibilities.
 5. Stage the reviewed Backend artifact and deliver both secret files with
@@ -442,9 +362,9 @@ operator finishes, verify the resulting state and continue the trial workflow:
    only for the exact action covered by approval A. Common arguments are:
 
    ```bash
-   python3 scripts/lightsail/release.py stage --config "$CYBERSIM_PRIVATE_ROOT/access/deployment.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --artifact "$CYBERSIM_PRIVATE_ROOT/releases/backend/FULL_BACKEND_COMMIT"
-   python3 scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/deployment.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind runtime --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/runtime.env"
-   python3 scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/deployment.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind migration --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/migration.env"
+   python3 scripts/lightsail/release.py stage --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --artifact "$CYBERSIM_PRIVATE_ROOT/releases/backend/FULL_BACKEND_COMMIT"
+   python3 scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind runtime --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/runtime.env"
+   python3 scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind migration --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/migration.env"
    ```
 
    Remote files are installed root-owned/0600. The host validates exact test DB

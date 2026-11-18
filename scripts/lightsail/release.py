@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Review or execute an explicit SSH action against the isolated trial only."""
+"""Review or execute a guarded SSH/SCP action through the trial's SSM tunnel."""
 import argparse
 import hashlib
 import ipaddress
@@ -10,10 +10,11 @@ import re
 import shlex
 import subprocess
 import uuid
+import session
 
 
 def configuration(path):
-    value = json.loads(path.read_text())
+    value = session.configuration(path)
     if (value.get("environment") != "test" or value.get("account_id") != "592016371171"
             or value.get("region") != "us-east-1"
             or value.get("database_name") != "cybersim_lightsail_test"
@@ -27,7 +28,7 @@ def configuration(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["stage", "secrets", "migrate", "load-scenario", "deploy", "rollback", "status"])
-    parser.add_argument("--config", type=Path, required=True, help="terraform output -json deployment, stored privately")
+    parser.add_argument("--config", type=Path, required=True, help="private management.json verified by session.py discover")
     parser.add_argument("--known-hosts", type=Path, required=True, help="Host key verified through a trusted channel")
     parser.add_argument("--artifact", type=Path)
     parser.add_argument("--secret-file", type=Path)
@@ -64,24 +65,28 @@ def main():
         if not args.commit or not re.fullmatch("[a-f0-9]{40}", args.commit):
             parser.error("this action requires --commit with the full source revision")
         command += [args.commit]
-    print(f"Trial action: {args.action}; target: ubuntu@{config['host']}; uploads: {len(uploads)}; execute={args.execute}")
+    node = config.get("managed_node_id", "")
+    if not re.fullmatch(r"mi-[a-f0-9]{17}", node):
+        raise SystemExit("Use session.py discover to prepare verified SSM management metadata first.")
+    print(f"Trial action: {args.action}; SSM target: {node}; uploads: {len(uploads)}; execute={args.execute}")
     if not args.execute:
         print("No connection made. Execute only after approval of this exact trial action.")
         return
     if not args.known_hosts.is_file():
         raise SystemExit("A verified known-hosts file is required; automatic host-key acceptance is disabled.")
-    options = ["-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o",
-               f"UserKnownHostsFile={args.known_hosts.resolve()}"]
-    host = f"ubuntu@{config['host']}"
+    session.verify_cloud(config)
+    session.verify_node(config)
+    options = session.ssh_options(args.known_hosts)
+    host = f"ubuntu@{node}"
 
     def ssh(tokens):
-        subprocess.run(["ssh", *options, host, shlex.join(tokens)], check=True)
+        subprocess.run(["ssh", *options, host, shlex.join(tokens)], check=True, env=session.aws_env())
 
     try:
         if uploads:
             ssh(["mkdir", "-m", "0700", incoming])
         for source, name in uploads:
-            subprocess.run(["scp", *options, str(source.resolve()), f"{host}:{incoming}/{name}"], check=True)
+            subprocess.run(["scp", *options, str(source.resolve()), f"{host}:{incoming}/{name}"], check=True, env=session.aws_env())
         ssh(command)
     finally:
         if uploads:

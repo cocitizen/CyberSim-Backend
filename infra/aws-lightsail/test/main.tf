@@ -32,6 +32,42 @@ resource "aws_lightsail_key_pair" "operator" {
   public_key = var.ssh_public_key
 }
 
+# Hybrid managed-node identity, not an EC2 instance profile. Activation values
+# are created by the operator outside Terraform and never enter state/user data.
+resource "aws_iam_role" "ssm_hybrid" {
+  name = "${local.name}-ssm"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { Service = "ssm.amazonaws.com" }
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = "592016371171" }
+        ArnLike      = { "aws:SourceArn" = "arn:aws:ssm:us-east-1:592016371171:*" }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ssm_core" {
+  role       = aws_iam_role.ssm_hybrid.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy" "ssm_no_parameters" {
+  name = "deny-application-parameter-reads"
+  role = aws_iam_role.ssm_hybrid.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Deny"
+      Action   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
+      Resource = "*"
+    }]
+  })
+}
+
 resource "aws_lightsail_instance" "backend" {
   name              = "${local.name}-${var.host_generation}"
   availability_zone = "us-east-1a"
@@ -42,11 +78,14 @@ resource "aws_lightsail_instance" "backend" {
   # Lightsail launch scripts use a single line. The inspected, versioned script
   # is encoded here without any secrets, then executed on the new host.
   user_data = "echo '${base64gzip(templatefile("${path.module}/../runtime/bootstrap.sh.tftpl", {
-    compose_b64   = filebase64("${path.module}/../runtime/compose.yaml")
-    caddy_b64     = filebase64("${path.module}/../runtime/Caddyfile")
-    release_b64   = filebase64("${path.module}/../runtime/release.sh")
-    secrets_b64   = filebase64("${path.module}/../runtime/check-secrets.py")
-    roles_b64     = filebase64("${path.module}/../runtime/test-role.sql")
+    compose_text  = file("${path.module}/../runtime/compose.yaml")
+    caddy_text    = file("${path.module}/../runtime/Caddyfile")
+    release_text  = file("${path.module}/../runtime/release.sh")
+    secrets_text  = file("${path.module}/../runtime/check-secrets.py")
+    roles_text    = file("${path.module}/../runtime/test-role.sql")
+    enroll_text   = file("${path.module}/../runtime/enroll-ssm.py")
+    ssm_key_text  = file("${path.module}/../runtime/ssm-setup-public.asc")
+    instance_name = "${local.name}-${var.host_generation}"
     api_hostname  = var.api_hostname
     ui_origins    = local.ui_origins
     database_host = aws_db_instance.trial.address
@@ -73,13 +112,16 @@ resource "aws_lightsail_instance_public_ports" "backend" {
     ipv6_cidrs        = []
     cidr_list_aliases = []
   }
-  port_info {
-    protocol          = "tcp"
-    from_port         = 22
-    to_port           = 22
-    cidrs             = var.ssh_source_cidrs
-    ipv6_cidrs        = []
-    cidr_list_aliases = []
+  dynamic "port_info" {
+    for_each = var.ssm_console_enrollment ? [true] : []
+    content {
+      protocol          = "tcp"
+      from_port         = 22
+      to_port           = 22
+      cidrs             = []
+      ipv6_cidrs        = []
+      cidr_list_aliases = ["lightsail-connect"]
+    }
   }
 }
 
@@ -145,7 +187,7 @@ resource "aws_amplify_app" "trial" {
   enable_auto_branch_creation = false
   environment_variables       = { REACT_APP_API_URL = "https://${var.api_hostname}" }
   custom_rule {
-    source = "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|ttf|map|json)$)([^.]+$)/>"
+    source = "</^[^.]+$|\\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json)$)([^.]+$)/>"
     target = "/index.html"
     status = "200"
   }

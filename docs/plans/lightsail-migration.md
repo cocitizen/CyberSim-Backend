@@ -1,8 +1,8 @@
 # Plan: move the CyberSim backend from Beanstalk to Lightsail
 
 **Status:** Isolated live trial approved on 2026-11-09; owner applied infrastructure,
-verified on 2026-11-13. Application deployment is blocked on SSH access/trust;
-a local VPN/SSH repair proposal awaits review and owner-run apply. Production adoption remains
+verified on 2026-11-13. The owner selected Session Manager; its implementation and migration plan are
+prepared, awaiting owner-run apply and one-time enrollment. Production adoption remains
 proposed; production changes, publication and cutover remain unauthorized.
 **Prepared:** 2026-11-04; post-apply verification updated 2026-11-13
 **Owners:** Backend owns infrastructure/runtime; UI owns frontend/reconnect work
@@ -17,16 +17,16 @@ owns that comparison and the separate, unaccepted transport-redesign proposal.
 The owner granted approval A for the isolated trial on 2026-11-09 and reserved
 Terraform apply for personal execution. Post-apply inspection on 2026-11-13
 confirmed eleven managed resources, enabled peering, private encrypted test
-RDS and zero initial drift. The operator guide records the local SSH repair
-proposal; no agent apply or application deployment occurred. Production approvals remain separate.
+RDS and zero initial drift. The operator guide links the Session Manager migration and enrollment
+procedure; no agent apply or application deployment occurred. Production approvals remain separate.
 
 ## Where we are
 
 | Phase | Current status |
 | --- | --- |
-| 1: baseline and trial inputs | Read-only AWS inventory refreshed; operator key/current IPv4 approved and private working storage initialized. Final hostname assignment/DNS settings, encrypted state recovery location, and trial lifetime remain open. Production-only schema/secret checks remain deferred to approval B. |
-| 2: local implementation | Application checks complete; artifacts retained privately. Post-apply SSH checks exposed moving VPN IPs and bootstrap coupling; a local repair proposal and replacement plan await owner review. |
-| 3: isolated live trial | Infrastructure provisioned by owner and verified with zero initial drift. SSH blocked by changed VPN exit; AWS host-key metadata empty. Bootstrap, secrets, migrations, application/frontend deployment, DNS and live acceptance pending. |
+| 1: baseline and trial inputs | Read-only inventory, operator public key and private storage established. Session Manager supersedes IP-based administration. DNS settings, recovery checks and trial lifetime remain open. Production-only schema/secret checks remain deferred to approval B. |
+| 2: local implementation | Application checks complete; artifacts retained privately. Session Manager migration, scoped node role, guarded enrollment/tunneled releases and local checks are prepared; owner-run apply/enrollment pending. |
+| 3: isolated live trial | Infrastructure provisioned by owner and verified with zero initial drift. SSM migration/enrollment and authenticated host-key collection pending. Bootstrap, secrets, migrations, application/frontend deployment, DNS and live acceptance pending. |
 | 4–6: production preparation, cutover, retirement | Not started; separate approvals and trial evidence required. |
 
 Checked phase 1/2 items below mean the stated inspection, local implementation,
@@ -71,7 +71,7 @@ facts before live changes; the older teardown notes alone are not a baseline.
 | Area | Current evidence / implication |
 | --- | --- |
 | Infrastructure | [`../../infra/aws-elasticbeanstalk/`](../../infra/aws-elasticbeanstalk/README.md) preserves the retired parallel EB experiment, including private local state. It does not manage working production. Its current local state is empty; its backup retains historical resources. Never apply it to create Lightsail. |
-| Lightsail | [`../../infra/aws-lightsail/`](../../infra/aws-lightsail/README.md) contains the independent trial root and runtime workflow. Owner-provisioned resources were verified on 2026-11-13; see the operator guide for the proposed SSH repair and unperformed live checks. |
+| Lightsail | [`../../infra/aws-lightsail/`](../../infra/aws-lightsail/README.md) contains the independent trial root and runtime workflow. Owner-provisioned resources were verified on 2026-11-13; see the operator guide for the Session Manager migration and unperformed live checks. |
 | Working production | Read-only inventory found `Cybersim-backend-env` Ready/Green on `cybersim-2026-06-17v1`; API DNS resolves to its EB hostname. The private RDS and existing Amplify apps remain unchanged. Cloudflare proxy/TLS mode, full live configuration, and production schema/secrets have not been verified. |
 | Migrations | [`../../index.js`](../../index.js) preserves startup migrations by default; Lightsail requires production mode and `MIGRATE_ON_START=false`. The trial-only migration command never resets or seeds a DB. Hosted evaluation cannot use destructive test mode. |
 | Realtime | Server room membership remains in memory. The UI now rejoins on `connect`, restores a snapshot before commands, and handles stale/missing games. Real-client local WebSocket/polling recovery and updates have been exercised; browser/live acceptance remains pending. |
@@ -134,8 +134,9 @@ trigger Amplify deployment. Prepare those actions for review first.
   of the production database's applied migrations; obtain the production schema
   baseline under approval B and rehearse compatibility in phase 4.
 - [x] Prepare the trial secrets-delivery mechanism: RDS-managed owner secret,
-  separate serving credentials, operator-delivered root-only files, no permanent
-  AWS credentials on Lightsail. Actual credential creation/delivery requires A.
+  separate serving credentials and operator-delivered root-only files. No static
+  IAM user keys on Lightsail; SSM uses its separate scoped node identity.
+  Actual credential creation/delivery requires A.
   Production secret provenance and historical-credential review/possible rotation
   remain phase 4 prerequisites; production changes require separate approval.
 - [ ] Agree the proposed test names: **frontend `lightsail.cybersim.app`** and
@@ -154,7 +155,7 @@ trigger Amplify deployment. Prepare those actions for review first.
   production scenario naming or import production participant/game data. The
   revision loader requires its manifest slug and migration level to match, so
   prepare a matching test revision rather than just renaming a scenario folder.
-- [x] Implement Ubuntu 24.04/amd64, off-host builds and SSH-delivered pinned
+- [x] Implement Ubuntu 24.04/amd64, off-host builds and SSM-tunneled pinned
   image archives, and an independent private local trial state arrangement.
   The current saved plan uses owner-approved access; older placeholder plans
   are historical examples only.
@@ -162,10 +163,10 @@ trigger Amplify deployment. Prepare those actions for review first.
   `$HOME/.local/share/cybersim/lightsail/test`, outside the checkout; the local
   backend takes its absolute state path during initialization. No existing
   state/private file has been relocated.
-- [x] Choose the real operator SSH public key and source IPv4 CIDRs. The owner
-  approved the existing default RSA-2048 public key and current `/32`; private
-  variables omit the key comment. No private key was read. Initialize the
-  independent private local backend after checking no trial state exists.
+- [x] Choose the existing operator public key, now used only inside the SSM
+  tunnel, and establish the independent private local backend. The original
+  source-IP selection is superseded; no public administrator CIDR remains an
+  input. Private variables omit the public-key comment.
 - [ ] Confirm encrypted state backup/recovery location and short trial lifetime
   before provisioning. Keep test and production state distinct; use an existing
   suitable recovery destination rather than building a backup platform.
@@ -189,7 +190,7 @@ commands, current cost quote, and explicit test-only restrictions.
 - [x] Create the isolated test Terraform root under `infra/aws-lightsail/`, with
   an explicit AWS account/region guard, locked provider versions, tags, one
   Linux instance, static IPv4, and restricted firewall. Open HTTP/HTTPS for
-  Caddy; restrict SSH to approved sources. Do not expose the backend port,
+  Caddy; allow no routine inbound SSH. Temporary enrollment is AWS-browser-only. Do not expose the backend port,
   Docker API, or database publicly. Configure IPv6 deliberately or leave it
   disabled; avoid an accidental second route around firewall restrictions.
 - [x] Make host bootstrap repeatable: Docker/Compose, directory permissions,
@@ -298,7 +299,7 @@ falls back to unverified TLS or plaintext in the hosted configuration.
   Caddy configuration reloads can close WebSocket streams. Use streaming
   settings only where the tests show they are needed.
   [Caddy streaming documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#streaming)
-- [x] Implement delivery of secrets from the authenticated operator over verified SSH into
+- [x] Implement delivery of secrets from the authenticated operator over verified SSH inside SSM into
   a root-owned file with restrictive permissions. Protect staging/backup copies;
   mount/read only what the backend needs. Do not print resolved Compose secrets
   in terminal output, logs, plans, or reports. Docker administrator/root access
@@ -308,7 +309,7 @@ falls back to unverified TLS or plaintext in the hosted configuration.
 - [x] Build off-host from an inspected, clean context; pin application and
   Caddy versions by immutable digest, record source commits and architecture,
   and retain the previous working release. The implementation uses an
-  SSH-delivered image archive with checksum/image-ID verification. Record an
+  SSM-tunneled image archive with checksum/image-ID verification. Record an
   archive checksum and loaded image identity; no new registry/CI is required.
 - [x] Provide a small release script with explicit environment/host checks,
   secret-safe output, health gating, failure handling, and explicit rollback.
@@ -383,10 +384,11 @@ Infrastructure provisioning is complete as of the 2026-11-13 control-plane
 checks. The first post-apply plan had zero drift. Test RDS is available,
 private/encrypted, with PostgreSQL ingress only from the trial private `/32`;
 production EB remains Green. No SQL connectivity or bootstrap success is yet
-claimed. A changing VPN exit prevents SSH, and AWS returned no witnessed host
-keys. The [operator guide's repair proposal](../aws-lightsail-deployment.md#post-apply-ssh-repair-proposal--2026-11-13)
-records the security rationale, exact replacement scope, checks and owner-run
-commands. Keep its host-key enrollment prerequisite before secret delivery.
+claimed. Changing VPN exits exposed the IP-based access problem. The owner selected
+Session Manager. The [SSM procedure](../aws-lightsail-session-manager.md) records
+the scoped hybrid role, one-time console-only enrollment, authenticated host-key
+collection, tunneled artifact staging and final closure of console SSH. The
+earlier IP-only repair plans are superseded. These live checks remain pending.
 
 After approval A, provision only reviewed trial resources, inspect bootstrap,
 deliver only test credentials, migrate/seed only test RDS, and deploy the pinned
@@ -633,10 +635,10 @@ package-exclusion inspection; its local artifact is
 intermittent mocked route-test failure whose isolated/fresh full reruns passed;
 its cause remains a development-test follow-up, not a claimed fix.
 
-Next: the owner reviews the VPN/SSH repair proposal and its one-host replacement
-plan, then personally applies if accepted. Establish trusted SSH host-key
-enrollment and inspect bootstrap before delivering secrets or running test SQL.
-Then continue isolated trial database, release and frontend setup. DNS settings,
-backup restore access and a short review/cleanup date remain open. The owner
-provisioned the trial infrastructure; no application upload/deployment,
-production migration, cutover, push or external communication has occurred.
+Next: the owner reviews/applies the Session Manager enrollment plan, completes
+one-time enrollment through the AWS browser terminal, and verifies the managed
+identity, host key and release tunnel. Then close temporary console SSH with a
+separate owner-run firewall-only apply. Only afterward deliver trial secrets,
+migrate/seed test RDS and deploy the application/frontend. DNS, recovery checks
+and a short review/cleanup date remain open. No agent apply, IAM/activation
+creation, application upload, production migration, cutover or push occurred.

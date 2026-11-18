@@ -36,12 +36,15 @@ class SshPolicy(unittest.TestCase):
                 return action == "allow"
         return False  # ufw default deny incoming
 
-    def test_public_allowlist_still_controls_effective_access(self):
-        allowed = ipaddress.ip_network("203.0.113.10/32")
-        self.assertTrue(self.host_allows("203.0.113.10"))
-        for address, expected in (("203.0.113.10", True), ("203.0.113.11", False)):
-            effective = self.host_allows(address) and ipaddress.ip_address(address) in allowed
-            self.assertEqual(effective, expected)
+    def test_ssm_enrollment_has_no_direct_public_ssh_sources(self):
+        main = (ROOT / "infra/aws-lightsail/test/main.tf").read_text()
+        port = main.split('dynamic "port_info"', 1)[1].split("resource ", 1)[0]
+        self.assertIn("var.ssm_console_enrollment ? [true] : []", port)
+        self.assertRegex(port, r"(?m)^\s+cidrs\s*=\s*\[\]")
+        self.assertRegex(port, r'cidr_list_aliases\s*=\s*\["lightsail-connect"\]')
+        variables = (ROOT / "infra/aws-lightsail/test/variables.tf").read_text()
+        flag = variables.split('variable "ssm_console_enrollment"', 1)[1].split("variable ", 1)[0]
+        self.assertRegex(flag, r"default\s*=\s*false")
 
     def test_private_peered_ssh_is_denied_without_public_firewall(self):
         for address in ("10.0.0.1", "172.16.0.1", "172.26.0.55", "172.31.0.1", "192.168.1.1"):

@@ -17,12 +17,30 @@ apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugi
 install -m 0700 -d /opt/cybersim /opt/cybersim/bin /opt/cybersim/shared /opt/cybersim/releases
 printf '%s\n' test > /etc/cybersim-environment
 printf '%s\n' '${database_host}' > /opt/cybersim/expected-db-host
-printf '%s\n' '${compose_b64}' | base64 -d > /opt/cybersim/compose.yaml
-printf '%s\n' '${caddy_b64}' | base64 -d > /opt/cybersim/Caddyfile
-printf '%s\n' '${release_b64}' | base64 -d > /opt/cybersim/bin/release.sh
-printf '%s\n' '${secrets_b64}' | base64 -d > /opt/cybersim/bin/check-secrets.py
-printf '%s\n' '${roles_b64}' | base64 -d > /opt/cybersim/test-role.sql
+cat > /opt/cybersim/compose.yaml <<'CYBERSIM_COMPOSE'
+${compose_text}
+CYBERSIM_COMPOSE
+cat > /opt/cybersim/Caddyfile <<'CYBERSIM_CADDY'
+${caddy_text}
+CYBERSIM_CADDY
+cat > /opt/cybersim/bin/release.sh <<'CYBERSIM_RELEASE'
+${release_text}
+CYBERSIM_RELEASE
+cat > /opt/cybersim/bin/check-secrets.py <<'CYBERSIM_SECRETS'
+${secrets_text}
+CYBERSIM_SECRETS
+cat > /opt/cybersim/test-role.sql <<'CYBERSIM_ROLES'
+${roles_text}
+CYBERSIM_ROLES
+cat > /opt/cybersim/bin/enroll-ssm.py <<'CYBERSIM_ENROLL'
+${enroll_text}
+CYBERSIM_ENROLL
+cat > /opt/cybersim/ssm-setup-public.asc <<'CYBERSIM_SIGNING_KEY'
+${ssm_key_text}
+CYBERSIM_SIGNING_KEY
+printf '%s\n' '${instance_name}' > /opt/cybersim/lightsail-instance
 chmod 0700 /opt/cybersim/bin/release.sh /opt/cybersim/bin/check-secrets.py
+chmod 0700 /opt/cybersim/bin/enroll-ssm.py
 cat > /opt/cybersim/deployment.env <<'CONFIG'
 API_HOSTNAME=${api_hostname}
 UI_ORIGINS=${ui_origins}
@@ -46,9 +64,9 @@ ufw default deny incoming
 ufw default allow outgoing
 ufw allow 80/tcp
 ufw allow 443/tcp
-# Lightsail owns the public SSH source allowlist, which can change without
-# replacing this host. Its firewall does not filter private/peered traffic;
-# preserve the host's SSH isolation from those networks explicitly.
+# Only AWS browser SSH is temporarily allowed by Lightsail for enrollment.
+# Its public port 22 rule is removed after SSM is verified. Local SSM tunnels
+# reach loopback; private/peered networks must still not reach host SSH.
 ufw deny from 10.0.0.0/8 to any port 22 proto tcp
 ufw deny from 172.16.0.0/12 to any port 22 proto tcp
 ufw deny from 192.168.0.0/16 to any port 22 proto tcp

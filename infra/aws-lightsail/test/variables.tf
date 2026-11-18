@@ -1,5 +1,5 @@
 variable "ssh_public_key" {
-  description = "Existing operator public key only; never provide a private key."
+  description = "Existing operator public key used inside the SSM tunnel; never a private key."
   type        = string
   validation {
     condition     = can(regex("^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256) [A-Za-z0-9+/=]+", var.ssh_public_key))
@@ -7,15 +7,10 @@ variable "ssh_public_key" {
   }
 }
 
-variable "ssh_source_cidrs" {
-  description = "Approved administrator IPv4 CIDRs, /24 or narrower. No browser-SSH alias."
-  type        = set(string)
-  validation {
-    condition = length(var.ssh_source_cidrs) > 0 && alltrue([
-      for cidr in var.ssh_source_cidrs : can(cidrnetmask(cidr)) && try(tonumber(split("/", cidr)[1]) >= 24, false)
-    ])
-    error_message = "At least one valid IPv4 CIDR, /24 or narrower, is required."
-  }
+variable "ssm_console_enrollment" {
+  description = "Temporary AWS browser-SSH access for one-time SSM enrollment. Turn off after SSM is verified online."
+  type        = bool
+  default     = false
 }
 
 variable "host_generation" {

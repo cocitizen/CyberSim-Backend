@@ -3,7 +3,7 @@
 This directory contains the isolated test Terraform root and versioned runtime
 for a Lightsail evaluation alongside working production Beanstalk. The owner
 provisioned the eleven trial resources, verified on 2026-11-13. Application
-deployment awaits SSH access/trust and the repair proposal in the operator guide.
+deployment awaits the prepared Session Manager migration/enrollment described in the operator guide.
 Never initialize it using the Beanstalk root's private files.
 
 The draft [migration plan](../../docs/plans/lightsail-migration.md) covers the
@@ -14,7 +14,7 @@ targets and the separate approvals required for live changes.
 Use the [trial operator guide](../../docs/aws-lightsail-deployment.md) for actual
 layout, local validation, state/secrets handling, artifact preparation, guarded
 release commands, host maintenance/replacement, and the current cost estimate.
-`test/` owns eleven new trial resources. Regional peering is a separately
+`test/` defines fourteen trial resources; three SSM IAM resources are proposed additions to the eleven already managed. Regional peering is a separately
 approved [CLI prerequisite](peering/README.md), outside disposable state.
 
 ## Owner-reviewed scope — 2026-11-04
@@ -43,7 +43,8 @@ approved [CLI prerequisite](peering/README.md), outside disposable state.
 Start with a 2 GB Linux instance and build application images off-host. Keep
 application releases separate from Terraform applies. Use restricted SSH and
 operator delivery of secrets into a root-owned host file; do not give the host
-persistent AWS credentials or put secrets in Terraform user data or images.
+static IAM user access keys or put secrets in Terraform user data or images.
+SSM's scoped, root-owned managed-node identity is separate from application secrets.
 These implementation details remain proposals pending validation and review.
 
 Before preparing a plan, verify AWS identity, default-VPC peering and ownership,
@@ -54,9 +55,12 @@ and all existing production resources.
 
 The owner approved the isolated live trial and reserves Terraform applies for
 personal execution. An initial post-apply plan matched AWS with zero drift;
-a subsequent local SSH repair proposes one replacement host so changing VPN
-IPs no longer changes bootstrap. Review the operator guide's exact scope and
-security tradeoff before applying; its proposal has not changed AWS. Track cross-repository status in
+the owner subsequently selected Session Manager. The prepared migration adds a
+dedicated node role and replaces one trial host for secure enrollment. Routine
+SSH is tunneled through SSM; temporary console-only access is closed after
+verification. See [the SSM procedure](../../docs/aws-lightsail-session-manager.md)
+for exact scope and owner-run commands. Earlier IP-based plans are superseded.
+Track cross-repository status in
 `CyberSim-UI/docs/cybersim-backlog.md`; live acceptance remains pending.
 
 Local-only verification helpers live in `tests/lightsail/`; operator commands

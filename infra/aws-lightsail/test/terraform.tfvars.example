@@ -1,4 +1,5 @@
-# Copy privately; set the real existing PUBLIC key and approved source CIDRs.
+# Copy privately; set the real existing PUBLIC key for SSH inside SSM.
 ssh_public_key   = "ssh-ed25519 REPLACE_WITH_REAL_PUBLIC_KEY"
-ssh_source_cidrs = ["203.0.113.10/32"] # documentation address, not deployable access
 host_generation  = "01"
+# Temporarily true for AWS-console-only enrollment; false after SSM is online.
+ssm_console_enrollment = false

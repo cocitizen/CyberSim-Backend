@@ -10,6 +10,8 @@ ALLOWED = {
     "aws_lightsail_static_ip_attachment.backend", "aws_db_subnet_group.trial",
     "aws_security_group.database", "aws_vpc_security_group_ingress_rule.postgres",
     "aws_db_instance.trial", "aws_amplify_app.trial", "aws_amplify_branch.trial",
+    "aws_iam_role.ssm_hybrid", "aws_iam_role_policy_attachment.ssm_core",
+    "aws_iam_role_policy.ssm_no_parameters",
 }
 
 plan = json.load(sys.stdin) if sys.argv[1] == "-" else json.loads(Path(sys.argv[1]).read_text())
