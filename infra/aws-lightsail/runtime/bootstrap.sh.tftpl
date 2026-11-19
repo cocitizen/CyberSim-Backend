@@ -58,8 +58,10 @@ install -m 0755 -d /etc/systemd/journald.conf.d
 printf '%s\n' '[Journal]' 'SystemMaxUse=200M' 'RuntimeMaxUse=50M' > /etc/systemd/journald.conf.d/90-cybersim.conf
 systemctl restart systemd-journald
 printf '%s\n' 'PasswordAuthentication no' 'PermitRootLogin no' > /etc/ssh/sshd_config.d/90-cybersim.conf
+# /run is transient; socket activation may not have started ssh.service yet.
+install -m 0755 -d /run/sshd
 sshd -t
-systemctl reload ssh
+systemctl reload-or-restart ssh
 ufw default deny incoming
 ufw default allow outgoing
 ufw allow 80/tcp

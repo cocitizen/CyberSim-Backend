@@ -6,7 +6,7 @@ copy or reuse state, variables, saved plans, or credentials between them.
 | Directory | Status and scope |
 | --- | --- |
 | [`aws-elasticbeanstalk/`](aws-elasticbeanstalk/README.md) | Retired parallel Beanstalk experiment; preserved definitions and private local state. Does not manage working production. |
-| [`aws-lightsail/`](aws-lightsail/README.md) | Owner provisioned the isolated trial; Session Manager migration/workflow prepared for owner apply and enrollment. Application/live acceptance and production adoption pending. |
+| [`aws-lightsail/`](aws-lightsail/README.md) | Running isolated trial: SSM enrolled, public SSH closed, Backend/Caddy, private test RDS and separate Amplify frontend deployed. Full game/recovery acceptance and production adoption pending. |
 
 The draft [Lightsail migration plan](../docs/plans/lightsail-migration.md)
 defines the phased evaluation, production cutover, rollback, and retirement

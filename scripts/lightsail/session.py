@@ -18,6 +18,28 @@ REGION = "us-east-1"
 ROLE = "cybersim-lightsail-test-ssm"
 
 
+class SafeError(ValueError):
+    """Only fixed, credential-free diagnostic messages may use this type."""
+
+
+def aws_failure(service, operation, result):
+    reason = "AWS CLI request failed"
+    match = re.search(r"An error occurred \(([A-Za-z0-9]+)\)", result.stderr)
+    allowed = {"ExpiredToken", "ExpiredTokenException", "RequestExpired", "AccessDenied",
+               "AccessDeniedException", "UnauthorizedOperation", "InvalidClientTokenId",
+               "UnrecognizedClientException", "TargetNotConnected", "ThrottlingException",
+               "Throttling", "TooManyRequestsException", "RequestLimitExceeded", "InvalidInstanceId"}
+    if match and match[1] in allowed:
+        reason = match[1]
+    elif "Unable to locate credentials" in result.stderr:
+        reason = "AWS CLI credentials unavailable"
+    elif "SSO" in result.stderr and any(term in result.stderr.lower() for term in ("expired", "refresh", "token")):
+        reason = "AWS SSO login unavailable or expired"
+    elif any(term in result.stderr for term in ("Could not connect to the endpoint URL", "Failed to connect to proxy URL")):
+        reason = "AWS endpoint or proxy connection failed"
+    return SafeError(f"AWS {service} {operation}: {reason}; raw output withheld")
+
+
 def aws_env():
     return {**os.environ, "AWS_PAGER": "", "AWS_EC2_METADATA_DISABLED": "true"}
 
@@ -30,7 +52,7 @@ def aws(service, operation, *args, missing=False):
     if result.returncode:
         if missing and "InvocationDoesNotExist" in result.stderr:
             return None
-        raise ValueError(f"AWS operation failed: {service} {operation}; raw output withheld")
+        raise aws_failure(service, operation, result)
     return json.loads(result.stdout) if result.stdout.strip() else {}
 
 
@@ -56,32 +78,37 @@ def tags(config):
 
 def verify_cloud(config):
     if aws("sts", "get-caller-identity")["Account"] != ACCOUNT:
-        raise ValueError("Wrong AWS account")
+        raise SafeError("AWS account check failed: wrong account")
     instance = aws("lightsail", "get-instance", "--instance-name", config["instance"])["instance"]
     if (instance["state"]["name"] != "running" or instance["privateIpAddress"] != config["private_ip"]
             or instance["publicIpAddress"] != config["host"]):
-        raise ValueError("Lightsail metadata changed; refresh the operator configuration")
+        raise SafeError("Lightsail state or IP metadata changed; review before refreshing the operator configuration")
     db = aws("rds", "describe-db-instances", "--db-instance-identifier", "cybersim-lightsail-test")["DBInstances"][0]
     if (db["DBName"] != config["database_name"] or db["Endpoint"]["Address"] != config["database_host"]
             or db["PubliclyAccessible"]):
-        raise ValueError("Private trial RDS metadata does not match")
+        raise SafeError("Private trial RDS metadata check failed")
 
 
 def verify_node(config, node=None, activation=None):
     node = node or config.get("managed_node_id", "")
     if not re.fullmatch(r"mi-[a-f0-9]{17}", node):
-        raise ValueError("Discover the registered trial managed-node ID first")
+        raise SafeError("Discover the registered trial managed-node ID first")
     info = aws("ssm", "describe-instance-information", "--filters", f"Key=InstanceIds,Values={node}")["InstanceInformationList"]
     if len(info) != 1:
-        raise ValueError("Exactly one managed node required")
+        raise SafeError("SSM discovery check failed: exactly one managed node required")
     value = info[0]
     actual = {x["Key"]: x["Value"] for x in aws("ssm", "list-tags-for-resource", "--resource-type", "ManagedInstance", "--resource-id", node)["TagList"]}
-    if (value["PingStatus"] != "Online" or value["PlatformType"] != "Linux"
-            or value["IPAddress"] != config["private_ip"]
-            or value.get("IamRole", "").split("/")[-1] != ROLE
-            or any(actual.get(k) != v for k, v in tags(config).items())
-            or (activation and value.get("ActivationId") != activation)):
-        raise ValueError("Managed-node identity, tags, role, IP or status do not match")
+    checks = [
+        (value["PingStatus"] == "Online", "node is not Online"),
+        (value["PlatformType"] == "Linux", "platform does not match Linux"),
+        (value["IPAddress"] == config["private_ip"], "private IP does not match"),
+        (value.get("IamRole", "").split("/")[-1] == ROLE, "node IAM role does not match"),
+        (all(actual.get(k) == v for k, v in tags(config).items()), "trial tags do not match"),
+        (not activation or value.get("ActivationId") == activation, "activation identity does not match"),
+    ]
+    for passed, reason in checks:
+        if not passed:
+            raise SafeError("SSM identity check failed: " + reason)
     return node
 
 
@@ -233,12 +260,16 @@ def main():
         if args.action == "status":
             print("Verified trial node online:", node)
         else:
-            subprocess.run(["aws", "ssm", "start-session", "--region", REGION, "--target", node],
-                           check=True, env=aws_env())
+            result = subprocess.run(["aws", "ssm", "start-session", "--region", REGION, "--target", node],
+                                    env=aws_env())
+            if result.returncode:
+                raise SafeError("Native SSM session failed; inspect the preceding AWS CLI/plugin message")
 
 
 if __name__ == "__main__":
     try:
         main()
+    except SafeError as error:
+        raise SystemExit("Trial Session Manager operation failed: " + str(error))
     except (ValueError, OSError, subprocess.SubprocessError):
         raise SystemExit("Trial Session Manager operation failed; no raw command output or credentials displayed.")

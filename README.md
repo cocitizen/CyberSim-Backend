@@ -310,11 +310,15 @@ See `docs/aws-elasticbeanstalk-deployment.md`.
 
 The draft [Lightsail migration plan](docs/plans/lightsail-migration.md) covers
 isolated testing, production readiness, cutover/rollback, and eventual
-Beanstalk retirement. Working production remains on Beanstalk; no Lightsail
-deployment or cutover has been approved.
+Beanstalk retirement. The approved isolated trial is deployed with SSM
+administration and public SSH closed. Working production remains on Beanstalk;
+production adoption/cutover is unapproved and hosted game/recovery acceptance
+remains pending.
 
-See the [trial operator guide](docs/aws-lightsail-deployment.md) for the locally
-implemented Terraform/runtime and release workflow. New production-mode code
+Start with the [fresh-server runbook](docs/aws-lightsail-deployment.md#fresh-install-sequence)
+and [SSM guide](docs/aws-lightsail-session-manager.md) for provisioning,
+enrollment, strict-key tunneled releases, database credentials and recovery.
+The owner runs all applies and remote commands/transfers. New production-mode code
 requires `DB_SSL_CA_FILE` pointing to a readable trusted RDS CA bundle and
 certificate/hostname verification; `DB_URL` must not contain query parameters.
 Use `DB_TLS_MODE=disable` only for explicit local development/test databases.
@@ -324,7 +328,7 @@ startup migration behavior is retained for non-Lightsail deployments, but the
 new TLS requirements must be configured and tested before any approved EB
 release. These source changes have not been deployed to working production.
 
-The local candidate uses Knex 3.3.0 (upgraded from 0.21.21). The library upgrade
+The trial release uses Knex 3.3.0 (upgraded from 0.21.21). The library upgrade
 does not add or edit schema migrations. Tests cover the existing migration
 chain, gameplay, verified TLS, and a synthetic old-to-new database rehearsal;
 production schema compatibility still requires the separately approved

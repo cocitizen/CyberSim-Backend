@@ -59,10 +59,11 @@ case "$action" in
     incoming="${2:?incoming directory required}"
     [[ "$incoming" =~ ^/home/ubuntu/cybersim-incoming-[a-f0-9]{32}$ ]]
     work="$(mktemp -d "$base/releases/.incoming-XXXXXXXX")"
+    trap 'rm -rf -- "$work"' EXIT
     install -m 0600 "$incoming/manifest.json" "$work/manifest.json"
     install -m 0600 "$incoming/backend.tar" "$work/backend.tar"
-    read -r commit image_id < <(python3 - "$work" <<'PY'
-import hashlib,json,pathlib,re,sys
+    read -r commit config_id manifest_id < <(python3 - "$work" <<'PY'
+import hashlib,json,pathlib,re,sys,tarfile
 p=pathlib.Path(sys.argv[1]); m=json.loads((p/'manifest.json').read_text())
 if not (m.get('schema')==1 and m.get('dirty') is False and m.get('context_and_layers_checked') is True): raise SystemExit('Unverified release artifact')
 if m.get('platform')!='linux/amd64': raise SystemExit('Wrong image architecture')
@@ -71,7 +72,27 @@ h=hashlib.sha256()
 with (p/'backend.tar').open('rb') as f:
     for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
 if h.hexdigest()!=m['archive_sha256']: raise SystemExit('Archive checksum mismatch')
-print(m['commit'],m['image_id'])
+# Legacy Docker identifies images by config digest; the containerd store uses
+# the manifest digest. Bind both to the same checksum-verified archive.
+with tarfile.open(p/'backend.tar') as archive:
+    entries=json.load(archive.extractfile('manifest.json'))
+    tag='cybersim-backend:'+m['commit'][:12]
+    if len(entries)!=1 or entries[0].get('RepoTags')!=[tag]: raise SystemExit('Unexpected archive images/tags')
+    config_bytes=archive.extractfile(entries[0]['Config']).read()
+    config_id='sha256:'+hashlib.sha256(config_bytes).hexdigest()
+    config=json.loads(config_bytes)
+    if (config.get('os'),config.get('architecture'))!=('linux','amd64'): raise SystemExit('Wrong archived image architecture')
+    manifest_id='-'
+    if 'index.json' in archive.getnames():
+        targets=json.load(archive.extractfile('index.json')).get('manifests',[])
+        if len(targets)!=1: raise SystemExit('A single image manifest is required')
+        manifest_id=targets[0]['digest']
+        if not re.fullmatch('sha256:[a-f0-9]{64}',manifest_id): raise SystemExit('Invalid manifest digest')
+        data=archive.extractfile('blobs/sha256/'+manifest_id.split(':')[1]).read()
+        if 'sha256:'+hashlib.sha256(data).hexdigest()!=manifest_id: raise SystemExit('Manifest digest mismatch')
+        if json.loads(data).get('config',{}).get('digest')!=config_id: raise SystemExit('Manifest/config mismatch')
+    if m['image_id'] not in (config_id,manifest_id): raise SystemExit('Release/image identity mismatch')
+print(m['commit'],config_id,manifest_id)
 PY
     )
     target="$base/releases/$commit"
@@ -81,7 +102,9 @@ PY
       exit 0
     fi
     docker image load --input "$work/backend.tar" >/dev/null
-    test "$(docker image inspect "$image_id" --format '{{.Id}}')" = "$image_id"
+    read -r image_id platform < <(docker image inspect "cybersim-backend:${commit:0:12}" --format '{{.Id}} {{.Os}}/{{.Architecture}}')
+    test "$platform" = linux/amd64
+    test "$image_id" = "$config_id" || test "$image_id" = "$manifest_id"
     printf 'APP_IMAGE=%s\nGIT_COMMIT=%s\n' "$image_id" "$commit" > "$work/release.env"
     mv "$work" "$target"
     printf 'Staged verified release %s\n' "$commit"
@@ -96,6 +119,10 @@ PY
     python3 "$base/bin/check-secrets.py" "$kind" "$next"
     mv "$next" "$base/shared/$kind.env"
     printf '%s\n' 'Secret file installed. Services were not restarted.'
+    ;;
+  remove-migration-secret)
+    rm -f -- "$base/shared/migration.env" "$base/shared/migration.env.next"
+    printf '%s\n' 'Host migration credential files removed. Runtime credentials and services unchanged.'
     ;;
   deploy|migrate|load-scenario)
     commit="${2:?full source commit required}"

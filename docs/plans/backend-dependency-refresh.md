@@ -1,11 +1,12 @@
 # Plan: refresh Backend dependencies
 
-**Status:** Completed locally; no live release authorized or performed.
+**Status:** Local refresh completed. Its candidate was subsequently deployed in
+the separately approved isolated Lightsail trial; production EB is unchanged.
 Authorized 2026-11-05; verification update 2026-11-06.
 **Scope:** Backend runtime and development packages, current stable releases,
 and a current Node LTS baseline. UI React/build-tool modernization is separate
-backlog work at the owner's request. No publication, deployment, AWS changes,
-or production database operations are authorized.
+backlog work at the owner's request. This plan covers local preparation, not
+authorization for live changes; the Lightsail plan owns those separate gates.
 **Branch:** `codex/lightsail-deployment`; companion system documentation is on
 the same local branch in CyberSim-UI.
 
@@ -140,9 +141,12 @@ role, disabled startup migrations, CORS and forwarded-header boundaries,
 credential-canary exclusion from both backend/proxy error logs, and restart
 readiness. All owned disposable containers/volumes were removed.
 
-Current source/lockfiles are committed locally and no image was pushed or
-uploaded. Live host/bootstrap, real AWS networking/RDS, public ACME, remote
+At completion of this local refresh, source/lockfiles were committed locally and
+no image had been pushed or uploaded. Live host/bootstrap, real AWS networking/RDS, public ACME, remote
 release/rollback, real Airtable import, browser acceptance, sustained load and
 host replacement remain outside these local checks. The Lightsail migration
 plan retains its separate live-trial and production approvals. Preserve the
-working EB system and its private state/artifacts; no live resources changed.
+working EB system and its private state/artifacts; this local refresh changed no
+live resources. Subsequent trial deployment evidence belongs to the
+[Lightsail runbook](../aws-lightsail-deployment.md#evidence-limitations-and-cost),
+not this historical local-check snapshot.

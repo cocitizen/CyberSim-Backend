@@ -37,6 +37,30 @@ CONFIG = {
 
 
 class SessionSafety(unittest.TestCase):
+    def test_aws_errors_report_safe_code_without_raw_secret_output(self):
+        canary = "SYNTHETIC-NOT-A-REAL-CREDENTIAL"
+        for detail, expected in (
+            ("An error occurred (ExpiredToken) " + canary, "ExpiredToken"),
+            ("An error occurred (AccessDeniedException) " + canary, "AccessDeniedException"),
+            ("Unable to locate credentials " + canary, "credentials unavailable"),
+            ("Could not connect to the endpoint URL: " + canary, "endpoint or proxy connection failed"),
+            ("An error occurred (" + canary + ")", "AWS CLI request failed"),
+        ):
+            with self.subTest(expected=expected), mock.patch.object(session.subprocess, "run", return_value=SimpleNamespace(
+                returncode=1, stdout=canary, stderr=detail,
+            )):
+                with self.assertRaises(session.SafeError) as error:
+                    session.aws("sts", "get-caller-identity")
+                self.assertIn(expected, str(error.exception))
+                self.assertNotIn(canary, str(error.exception))
+
+    def test_node_guard_reports_specific_failure_without_untrusted_metadata(self):
+        info = {"InstanceId": NODE, "PingStatus": "ConnectionLost", "PlatformType": "Linux",
+                "IPAddress": CONFIG["private_ip"], "IamRole": session.ROLE}
+        with mock.patch.object(session, "aws", side_effect=self.fake_aws(info)):
+            with self.assertRaisesRegex(session.SafeError, "node is not Online"):
+                session.verify_node(CONFIG)
+
     def test_production_or_direct_ssh_configuration_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
@@ -110,23 +134,64 @@ class SessionSafety(unittest.TestCase):
                 aws.assert_not_called()
 
     def test_release_targets_managed_node_not_public_ip(self):
+        for action in ("status", "remove-migration-secret"):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "config.json"
+                known = Path(directory) / "known_hosts"
+                path.write_text(json.dumps(CONFIG))
+                known.write_text("synthetic")
+                with mock.patch.object(sys, "argv", [
+                    "release.py", action, "--config", str(path), "--known-hosts", str(known), "--execute",
+                ]), mock.patch.object(session, "verify_cloud") as cloud, \
+                        mock.patch.object(session, "verify_node", return_value=NODE) as node, \
+                        mock.patch.object(release.subprocess, "run") as run, \
+                        mock.patch("sys.stdout", new=io.StringIO()):
+                    release.main()
+                    cloud.assert_called_once()
+                    node.assert_called_once()
+                    run.assert_called_once()
+                    command = run.call_args.args[0]
+                    self.assertIn("ubuntu@" + NODE, command)
+                    self.assertNotIn("ubuntu@" + CONFIG["host"], command)
+                    self.assertTrue(command[-1].endswith("release.sh " + action))
+
+    def test_runtime_probe_uses_verified_ssm_and_streams_read_only_code_without_secret_upload(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"
             known = Path(directory) / "known_hosts"
             path.write_text(json.dumps(CONFIG))
             known.write_text("synthetic")
-            with mock.patch.object(sys, "argv", [
-                "release.py", "status", "--config", str(path), "--known-hosts", str(known), "--execute",
-            ]), mock.patch.object(session, "verify_cloud") as cloud, \
+            with mock.patch.object(sys, "argv", ["release.py", "probe-db", "--config", str(path),
+                    "--known-hosts", str(known), "--commit", "1" * 40, "--execute"]), \
+                    mock.patch.object(session, "verify_cloud") as cloud, \
                     mock.patch.object(session, "verify_node", return_value=NODE) as node, \
                     mock.patch.object(release.subprocess, "run") as run, \
                     mock.patch("sys.stdout", new=io.StringIO()):
                 release.main()
                 cloud.assert_called_once()
                 node.assert_called_once()
+                run.assert_called_once()
                 command = run.call_args.args[0]
                 self.assertIn("ubuntu@" + NODE, command)
-                self.assertNotIn("ubuntu@" + CONFIG["host"], command)
+                self.assertIn("run --rm --no-deps -T backend node -", command[-1])
+                self.assertTrue(command[-1].endswith("node - " + CONFIG["database_host"]))
+                self.assertNotIn("migrate", command[-1])
+                self.assertNotIn("--service-ports", command[-1])
+                self.assertIn("BEGIN READ ONLY", run.call_args.kwargs["input"])
+                self.assertIn("cybersim_app", run.call_args.kwargs["input"])
+
+    def test_enrollment_keeps_installed_agent_and_signature_checks(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(enroll, "verified_installer", return_value=Path(directory) / "installer") as verify, \
+                mock.patch.object(enroll.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+            enroll.register("SYNTHETIC-ONLY", "00000000-0000-0000-0000-000000000000", Path(directory))
+            verify.assert_called_once_with(Path(directory))
+            command = run.call_args.args[0]
+            self.assertIn("-register", command)
+            self.assertNotIn("-version", command)
+            self.assertNotIn("-downgrade", command)
+            self.assertNotIn("-skip-signature-validation", command)
+            self.assertTrue(run.call_args.kwargs["capture_output"])
 
     def test_installer_failure_does_not_echo_activation(self):
         canary = "SYNTHETIC-ACTIVATION-ONLY"

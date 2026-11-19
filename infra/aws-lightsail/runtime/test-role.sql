@@ -1,4 +1,19 @@
 \set ON_ERROR_STOP on
+-- Initial setup asks for the password. Maintenance can pass
+-- -v set_app_password=false to refresh grants without changing credentials.
+\if :{?set_app_password}
+\else
+  \set set_app_password true
+\endif
+\if :set_app_password
+\else
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'cybersim_app') THEN
+    RAISE EXCEPTION 'Grants-only mode requires the existing trial app role';
+  END IF;
+END $$;
+\endif
 DO $$
 BEGIN
   IF current_database() <> 'cybersim_lightsail_test' THEN
@@ -21,5 +36,9 @@ BEGIN
   END LOOP;
 END $$;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cybersim_app;
-\echo Set the dedicated trial app password; then store the same value in the private runtime env file.
-\password cybersim_app
+\if :set_app_password
+  \echo Enter the SAME app DB password already saved in runtime.env; do not generate another value here.
+  \password cybersim_app
+\else
+  \echo App-role grants refreshed; password unchanged.
+\endif

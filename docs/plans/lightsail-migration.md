@@ -1,10 +1,11 @@
 # Plan: move the CyberSim backend from Beanstalk to Lightsail
 
-**Status:** Isolated live trial approved on 2026-11-09; owner applied infrastructure,
-verified on 2026-11-13. The owner selected Session Manager; its implementation and migration plan are
-prepared, awaiting owner-run apply and one-time enrollment. Production adoption remains
-proposed; production changes, publication and cutover remain unauthorized.
-**Prepared:** 2026-11-04; post-apply verification updated 2026-11-13
+**Status:** Isolated trial deployed and reachable; full gameplay/operational
+acceptance pending. SSM administration works with public SSH closed. Backend,
+private test RDS and separate Amplify frontend are running; verified public API
+health and frontend delivery pass, including `lightsail.cybersim.app` HTTPS.
+Production adoption, production changes, cutover and retirement remain unapproved.
+**Prepared:** 2026-11-04; trial evidence consolidated 2026-11-19
 **Owners:** Backend owns infrastructure/runtime; UI owns frontend/reconnect work
 and the system backlog/decisions. The owner approves live changes and adoption.
 **Companion branches:** `codex/lightsail-deployment` in both repositories; local
@@ -24,14 +25,14 @@ procedure; no agent apply or application deployment occurred. Production approva
 
 | Phase | Current status |
 | --- | --- |
-| 1: baseline and trial inputs | Read-only inventory, operator public key and private storage established. Session Manager supersedes IP-based administration. DNS settings, recovery checks and trial lifetime remain open. Production-only schema/secret checks remain deferred to approval B. |
-| 2: local implementation | Application checks complete; artifacts retained privately. Session Manager migration, scoped node role, guarded enrollment/tunneled releases and local checks are prepared; owner-run apply/enrollment pending. |
-| 3: isolated live trial | Infrastructure provisioned by owner and verified with zero initial drift. SSM migration/enrollment and authenticated host-key collection pending. Bootstrap, secrets, migrations, application/frontend deployment, DNS and live acceptance pending. |
+| 1: baseline and trial inputs | Read-only inventory, operator public key and private storage established. Session Manager supersedes IP-based administration. Trial DNS is live; backup recovery checks and trial lifetime remain open. Production-only schema/secret checks remain deferred to approval B. |
+| 2: local implementation | Application checks complete; artifacts retained privately. SSM migration, scoped role, guarded enrollment/tunneled releases and local checks are implemented; live access/staging are verified. |
+| 3: isolated live trial | Owner provisioned infrastructure, established SSM with public SSH closed, delivered secrets/migrations and loaded the synthetic fixture. Backend/Caddy and Amplify frontend are running. Dual-path DB/TLS/app-privilege probe, public HTTPS health and frontend page/bundle checks pass. Full gameplay/reconnect/load/recovery acceptance remains pending. |
 | 4–6: production preparation, cutover, retirement | Not started; separate approvals and trial evidence required. |
 
 Checked phase 1/2 items below mean the stated inspection, local implementation,
 or local check is complete; they do not claim live validation. The operator
-guide records [verification evidence and limits](../aws-lightsail-deployment.md#local-verification-evidence-2026-11-05).
+guide records [verification evidence and limits](../aws-lightsail-deployment.md#evidence-limitations-and-cost).
 Earlier local work used explicit placeholder SSH inputs. The 2026-11-06 saved
 plan uses actual owner-approved access; no live prerequisite or approval was bypassed.
 
@@ -125,9 +126,9 @@ trigger Amplify deployment. Prepare those actions for review first.
   Amplify app identities. Production release is `cybersim-2026-06-17v1`, not an
   assertion that repository HEAD is deployed. No production request or DB query
   was needed for this control-plane inventory.
-- [ ] Before configuring test DNS, verify the relevant Cloudflare zone/proxy/TLS
-  settings and existing frontend branch/origin conventions. Full production
-  configuration and recovery-access inventory belongs to phase 4 before B/C.
+- [x] Verify trial API DNS, Amplify branch/domain mapping and configured frontend
+  origins. API and custom frontend HTTPS work. Production Cloudflare/proxy/TLS
+  configuration and recovery-access inventory remain phase 4 checks before B/C.
 - [x] Identify the local trial candidate (now Backend `5e5eed7`, companion UI `35c7ab7`) and
   repository migration level (`20260615000000_recommendations_to_array.js`).
   Exercise that schema locally using synthetic data. This is not confirmation
@@ -139,8 +140,9 @@ trigger Amplify deployment. Prepare those actions for review first.
   Actual credential creation/delivery requires A.
   Production secret provenance and historical-credential review/possible rotation
   remain phase 4 prerequisites; production changes require separate approval.
-- [ ] Agree the proposed test names: **frontend `lightsail.cybersim.app`** and
-  **API `api-lightsail.cybersim.app`**. Neither name is configured by this plan.
+- [x] Settle initial test URLs: **API `api-lightsail.cybersim.app`** and frontend
+  **`lightsail.cybersim.app`** are live. The default
+  **`lightsail.d2cjzpyvq3fv5r.amplifyapp.com`** also remains available.
   The owner is comfortable creating a new Amplify app for the experiment. Use
   a separate test app with its own branch, API URL, domain configuration, and
   deployment controls; leave the production app unchanged. Reuse the existing
@@ -167,8 +169,8 @@ trigger Amplify deployment. Prepare those actions for review first.
   tunnel, and establish the independent private local backend. The original
   source-IP selection is superseded; no public administrator CIDR remains an
   input. Private variables omit the public-key comment.
-- [ ] Confirm encrypted state backup/recovery location and short trial lifetime
-  before provisioning. Keep test and production state distinct; use an existing
+- [ ] Verify backup-destination encryption/restore access and agree a short trial
+  review/cleanup date. Keep test and production state distinct; use an existing
   suitable recovery destination rather than building a backup platform.
   The owner confirmed an existing device backup routine on 2026-11-09. FileVault
   and inclusion of the private operator directory are verified; destination
@@ -354,10 +356,13 @@ falls back to unverified TLS or plaintext in the hosted configuration.
   the checksum-verified clean Backend and frontend artifacts privately. The
   2026-11-06 plan has eleven creates, zero updates/deletes/imports; format,
   validate, complete resource allowlist, firewall and private-RDS checks passed.
-  The operator guide records the plan hash and retained artifact identities.
-- [ ] Close the outstanding trial inputs in phase 1 and present the exact plan/artifacts,
-  cost/lifetime, peering/DNS/database steps, and rollback for owner approval.
-  The saved plan does not authorize its application or any remote operation.
+  Historical plans stay private and must not be reapplied. Current fresh-root
+  scope is fourteen creates after the SSM additions; the operator guide records
+  current plan inspection and artifact procedures.
+- [x] Present the isolated plan/artifacts, cost estimate, peering/DNS/database
+  steps and rollback for approval A. Owner approved and applied the trial;
+  remaining backup/review-date checks are still explicit in phase 1. Historical
+  saved plans are not authorization for a new operation or environment.
 
 **Local checks:** Terraform format/validate; inspect a fresh saved plan when
 authenticated read-only access is available; shell syntax and ShellCheck where
@@ -383,12 +388,31 @@ specifically scoped new database ingress rule, not broad wildcard permissions.
 Infrastructure provisioning is complete as of the 2026-11-13 control-plane
 checks. The first post-apply plan had zero drift. Test RDS is available,
 private/encrypted, with PostgreSQL ingress only from the trial private `/32`;
-production EB remains Green. No SQL connectivity or bootstrap success is yet
-claimed. Changing VPN exits exposed the IP-based access problem. The owner selected
+production EB remains Green at that inventory. The owner subsequently repaired
+the missing `/run/sshd` and confirmed bootstrap completion. Private SQL
+connectivity, verified TLS and restricted app-role privileges now pass.
+Changing VPN exits exposed the IP-based access problem. The owner selected
 Session Manager. The [SSM procedure](../aws-lightsail-session-manager.md) records
 the scoped hybrid role, one-time console-only enrollment, authenticated host-key
 collection, tunneled artifact staging and final closure of console SSH. The
-earlier IP-only repair plans are superseded. These live checks remain pending.
+earlier IP-only repair plans are superseded; SSM access and public SSH closure
+are verified. Backend/Caddy and the separate Amplify frontend are running.
+
+Current live evidence (2026-11-19):
+
+- [x] Owner completed pinned migrations, synthetic fixture load, dual-path
+  database probe and backend deployment.
+- [x] Public API HTTPS `/health` returns `{"status":"ok"}` through ordinary DNS
+  with normal certificate verification.
+- [x] Owner reported the frontend running; independent checks returned HTTP
+  200 for its page and JavaScript bundle at the default trial Amplify URL.
+- [ ] Complete a synthetic game in separate facilitator/player/projector
+  sessions; verify state and subsequent updates after refresh or a brief network
+  interruption. Record browser-visible Socket.IO transport/rejoin behavior.
+- [ ] Run the load, observation and owner-operated deployment/rollback/recovery
+  exercises below. Set a short review/cleanup date and review actual charges.
+
+Page/bundle reachability does not establish browser execution or game behavior.
 
 After approval A, provision only reviewed trial resources, inspect bootstrap,
 deliver only test credentials, migrate/seed only test RDS, and deploy the pinned
@@ -540,105 +564,106 @@ at **$0.05/GB-month** of stored snapshot data. Keep snapshot retention deliberat
 unused IPs and retained artifacts may continue to incur charges.
 [AWS billing guidance](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-frequently-asked-questions-faq-billing-and-account-management.html)
 
-The [operator guide](../aws-lightsail-deployment.md#verified-baseline-and-cost)
+The [operator guide](../aws-lightsail-deployment.md#evidence-limitations-and-cost)
 quotes the new core trial at $26.38/month before usage-based extras and the
 unchanged production bill, using verified Lightsail/RDS rates and the temporary
-managed-secret cost. Before approval A, review Amplify usage, backup/snapshot
-retention, transfer, and trial lifetime as well. Do not substitute a Lightsail
+managed-secret cost. Review actual trial Amplify usage, backup/snapshot
+retention, transfer and the remaining trial lifetime. Do not substitute a Lightsail
 managed-database price for RDS. Before approval C,
 compare current EB/ALB bills against the new recurring total: production RDS and
 Amplify largely remain, and trial RDS plus overlapping hosts are temporary extras.
 No complete bill or production savings amount has been measured yet.
 
-Owner review is still needed for test-name assignment, state recovery and image
-transport, live-trial cost/lifetime, observed interruption/reconnect targets,
+Owner review is still needed for backup recovery, live-trial cost/review date,
+observed interruption/reconnect targets,
 production certificate preparation, maintenance window, and observation period.
 Choose these from concrete implementation and trial evidence. Use existing
 tools and add services only when a demonstrated requirement justifies them.
 
-## Progress and next action
+## Progress, evidence and next action
 
-Local implementation is present in Backend and UI on the companion local
-branches. The [operator guide](../aws-lightsail-deployment.md) is the authority
-for current commands and operational limits; this plan retains production
-adoption/cutover as proposals.
+The [deployment runbook](../aws-lightsail-deployment.md) is authoritative for the
+fresh-server sequence, credentials, releases, recovery and verification limits.
+The [SSM guide](../aws-lightsail-session-manager.md) owns enrollment/access.
+This plan owns acceptance and production proposals; system adoption remains in
+the UI decision record. Companion local branches are `codex/lightsail-deployment`
+in both repositories; no PRs/pushes or public-claim/resource changes.
 
-The subsequent [Backend dependency refresh](backend-dependency-refresh.md)
-updates the candidate to current stable runtime/tooling and Node 26 LTS as of
-2026-11-06. Its verification supersedes earlier Backend artifact versions below;
-no deployment is implied. UI React/build tooling remains a separate backlog item.
+Completed:
 
-Completed preparation and evidence:
+- Preserved EB IaC/private state and initialized independent private trial state.
+  Initial provisioning had eleven creates; owner later applied three SSM IAM
+  additions and one host-generation replacement. Fourteen resources are managed.
+  Shared peering is retained outside disposable state. No production DB query,
+  migration, DNS/frontend change or cutover occurred.
+- Explicit runtime image/context inputs, pinned non-root image, canary/layer
+  exclusion, verified DB TLS with real rejection tests, separate migrations,
+  minimal logging, restricted serving role and synthetic scenario fixture.
+- Dependency refresh including Knex 0.21→3.3 schema/history/data compatibility,
+  Node/tooling update and documented development-audit limits; see
+  [Backend dependency refresh](backend-dependency-refresh.md). UI modernization
+  remains separate backlog work.
+- Previously passed 144 Backend tests, 26 UI tests, lint/secret scan, clean builds,
+  real Compose/Caddy polling/WebSocket workflows, DB TLS/role checks, real UI
+  reconnect/snapshot recovery and a short twelve-client check. Local checks are
+  not hosted load/soak evidence.
+- Owner verified native SSM and strict-key SSH/SCP tunneling, retired enrollment
+  activation and applied console closure. Fresh access after closure passed;
+  saved state serial 26 records ports 80/443 only. Do not reuse old node metadata
+  or completed saved plans for a new host.
+- Owner passed private RDS `verify-full` TLS 1.3, pinned migrations, app-role
+  setup, dual direct-pg/app-Knex privilege probe and synthetic fixture load.
+  Pinned Backend `5e5eed7eafc8cbceead5391a6e2df7c4fc01df7c` and UI
+  `35c7ab73214432fe89a9cf14a11cd3d2d062657e` are deployed in the isolated trial.
+  Public API health/page/bundle/custom-frontend HTTPS checks passed. Owner
+  reports the UI running; full gameplay has not been recorded as accepted.
 
-- Preserved Beanstalk IaC/private state; independent trial root and lockfile;
-  no production infrastructure imported into trial state.
-- Read-only AWS baseline: correct account/default VPC, private PostgreSQL 17.9,
-  Green working EB, disabled peering, verified instance bundle/test DB options,
-  and RDS compute/storage price quotes. No production database query performed.
-- Terraform validation and authenticated example plan: eleven initial creates,
-  zero updates/deletes/imports, checked against an explicit resource allowlist.
-  Reserved SSH inputs make that plan illustrative, not deployable.
-- Explicit image inputs/context, pinned base, non-root runtime, synthetic
-  canary/layer checks, verified database TLS and actual-driver rejection tests,
-  explicit migrations, safe request/error logging, and isolated synthetic
-  `lightsail@2026-11-04.1` revision.
-- UI reconnect/snapshot/command readiness and real-client local checks for both
-  polling and WebSockets, subsequent updates, missing games, and a short
-  twelve-client broadcast check. This does not replace browser/live acceptance.
-- Versioned Compose/Caddy, root-only host workflow, test-target/role/permissions
-  guards, manual pinned Amplify release helper, and the operating/rollback guide.
-- Compatible HTTP/realtime dependency lockfile updates reduced the production
-  audit from seventeen findings (one critical) to seven (five high, two moderate,
-  no critical). The subsequent owner-authorized Knex major upgrade resolves
-  those seven findings; see the dependency evidence below.
+Resolved setup traps, preserved in source and the runbooks:
 
-Final local checks passed against Backend implementation `056a3a6` and companion
-UI implementation `35c7ab7`: 144 Backend tests, 26 UI tests, both linters, six
-Python guard tests, staged secret scan, rendered shell/Python syntax, and changed
-Markdown links. Clean backend image and frontend archive builds passed. The
-final image passed actual Compose/Caddy polling/WebSocket workflows, restricted
-database-role operation, TLS verification, CORS/header checks, restart recovery,
-and credential-canary exclusion from proxy errors. Real GameStore reconnect and
-short twelve-client checks also passed. The refreshed authenticated example
-plan still contains exactly eleven creates and no updates/deletes/imports.
-See the operator guide for artifact locations and verification limits.
+| Finding | Durable correction |
+| --- | --- |
+| SSH validation ran before `/run/sshd` existed | Bootstrap creates the runtime directory and uses `reload-or-restart ssh`. The owner repaired the original host; historical cloud-init error is not fresh failure evidence. |
+| Forced `stable` agent version was older than Ubuntu's installed Snap | Signed installer now reuses the installed agent; no downgrade or signature bypass. |
+| Docker 29 reports manifest IDs rather than builder config IDs | Staging verifies archive checksum, tag/platform and config/manifest relationship, then pins the matching host digest. |
+| Expired/overridden operator CLI credentials prevented SSM | Diagnose safe AWS stage/error; refresh the existing login in the same shell before changing network/IAM. |
+| Owner secret copy mismatched RDS-managed current value | Compare before migrations; scoped direct-current-secret refresh changes only local migration.env, followed by explicit delivery. |
+| PostgreSQL app password differed from runtime.env | Prepare once and use that exact value in hidden psql prompts, with an explicit local clipboard helper. Probe both pg and app Knex before deploy; no secret output. |
+| Probe assumed this RDS endpoint forever | Pass the current endpoint from verified management metadata while preserving exact trial-host/database/role checks. |
+| Source fixes looked as though they would update the host | Ignore existing launch user data; explicitly increment host generation for replacement or review an owner-installed targeted repair. |
+| DNS/Amplify UI lag looked like a serving failure | Verify authoritative/public DNS and HTTPS; account for NXDOMAIN caching and asynchronous domain status. Preserve ACM validation CNAME for renewal. |
 
-The subsequent directory cleanup moves verification-only helpers to
-`tests/lightsail/`, keeping operator commands in `scripts/lightsail/`. The
-operator guide defines external private working storage and first-initialization
-instructions; encrypted backup/recovery destination still needs confirmation.
-Backend path changes require rebuilding any future source-pinned release and
-regenerating its final plan before approval A; existing evidence remains tied
-to the recorded implementation commits.
-Post-cleanup checks passed: the relocated runner's 17 TLS/config/logging tests
-and real Socket.IO/GameStore reconnect checks, six Python guard tests, Backend
-lint, moved-helper import/syntax checks, Terraform format/validate, and changed
-documentation links/shell examples. No fixture regeneration, state
-initialization/migration, or AWS operation was performed for this cleanup.
+The remaining ops helpers pass 50 offline Python tests (synthetic/fake Docker,
+no cloud or live credentials), plus JS/shell syntax, lint, Terraform format and
+validation. Retained real-archive preflight and five synthetic DB-probe outcomes
+were previously checked. A fresh cold-start from the final source was **not**
+reproduced; complete host replacement and browser/load/recovery acceptance remain
+open. Do not promote a documentation cleanup into evidence that these passed.
 
-ShellCheck, a real AWS host bootstrap, public TLS/ACME, real private test
-RDS, Amplify/browser workflows, the two-hour load run/48-hour soak, remote
-release/rollback, and full host replacement remain unperformed.
+**Next:** first commit/recover the reviewed local work and integrate current UI
+`origin/main` before building the next acceptance frontend. The existing
+`35c7ab7` artifact predates projector/form-error fixes; prepare and have the owner
+deploy a pinned merged artifact. Publishing backup branches requires the owner's
+explicit instruction and has not happened. Then run a complete synthetic
+facilitator/player/projector game, followed by
+refresh/network-interruption rejoin and subsequent updates. Record results in
+phase 3; follow with expected-load/observation and owner-operated restart,
+deployment/rollback and full replacement rehearsals. Verify backup recovery,
+set a short review/cleanup date and review actual charges. Additional scenarios
+are deferred: the current load helper intentionally allows only the pinned
+fixture; use a reviewed extension, not a hosted database reset.
 
-Dependency follow-up: Knex 3.3.0 passes the full Backend suite and real reconnect
-checks. An old verified 0.21.21 image also initialized a disposable local schema
-and synthetic scenario; 3.3.0 reused its migration history/data with no pending
-migrations and passed real scenario export/import. No schema migration or
-application query rewrite was needed. Production dependencies drop from 306
-to 157; all six packages behind the inherited findings leave the production
-install. They may remain under development tooling. Compatible security updates
-stay within selected existing package ranges; unrelated tooling majors remain
-separate work. The operator guide records final build/audit evidence.
-The clean `f15eb34` image passed the Compose/Caddy trial checks and offline
-package-exclusion inspection; its local artifact is
-`/private/tmp/cybersim-knex3-candidate`. The operator guide also records one
-intermittent mocked route-test failure whose isolated/fresh full reruns passed;
-its cause remains a development-test follow-up, not a claimed fix.
+All remote host commands/transfers and Terraform applies remain owner-operated.
+The agent prepares local changes, checks and plans. Production approvals B/C/D
+remain separate; no production adoption is implied by a working trial.
 
-Next: the owner reviews/applies the Session Manager enrollment plan, completes
-one-time enrollment through the AWS browser terminal, and verifies the managed
-identity, host key and release tunnel. Then close temporary console SSH with a
-separate owner-run firewall-only apply. Only afterward deliver trial secrets,
-migrate/seed test RDS and deploy the application/frontend. DNS, recovery checks
-and a short review/cleanup date remain open. No agent apply, IAM/activation
-creation, application upload, production migration, cutover or push occurred.
+Runbook review disposition (2026-11-19): added explicit migration-credential
+removal (including an older-host fallback), password-free grant maintenance,
+OS/Docker/Pro/reboot/Caddy procedures, fixture regeneration after migrations,
+approval links and terminal-local variable initialization. New host-script/SQL
+changes are source-only until the owner installs them or provisions a fresh host.
+The grants-only SQL path has not been exercised against PostgreSQL: local client
+tools are installed without the server binary. The optional disposable-cluster
+check therefore could not run; no server was installed. Package
+updates/reboot/Caddy replacement were documented, not executed. Offline cleanup
+and tunnel guards pass. Read-only SSM tier returned `standard`; AWS removed the
+advanced tier June 30, 2026 and now charges per hybrid session/command.

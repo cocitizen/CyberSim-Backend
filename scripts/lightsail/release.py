@@ -27,7 +27,7 @@ def configuration(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["stage", "secrets", "migrate", "load-scenario", "deploy", "rollback", "status"])
+    parser.add_argument("action", choices=["stage", "secrets", "remove-migration-secret", "migrate", "load-scenario", "deploy", "rollback", "status", "probe-db"])
     parser.add_argument("--config", type=Path, required=True, help="private management.json verified by session.py discover")
     parser.add_argument("--known-hosts", type=Path, required=True, help="Host key verified through a trusted channel")
     parser.add_argument("--artifact", type=Path)
@@ -39,6 +39,7 @@ def main():
     config = configuration(args.config)
     command = ["sudo", "/opt/cybersim/bin/release.sh", args.action]
     uploads = []
+    input_script = None
     incoming = f"/home/ubuntu/cybersim-incoming-{uuid.uuid4().hex}"
     if args.action == "stage":
         if args.artifact is None:
@@ -61,10 +62,17 @@ def main():
             raise SystemExit("The local secret file must be a private regular file (0600).")
         uploads = [(args.secret_file, "secrets.env")]
         command += [args.kind, f"{incoming}/secrets.env"]
-    elif args.action in ("deploy", "migrate", "load-scenario"):
+    elif args.action in ("deploy", "migrate", "load-scenario", "probe-db"):
         if not args.commit or not re.fullmatch("[a-f0-9]{40}", args.commit):
             parser.error("this action requires --commit with the full source revision")
-        command += [args.commit]
+        if args.action == "probe-db":
+            command = ["sudo", "docker", "compose", "--project-directory", "/opt/cybersim",
+                       "-f", "/opt/cybersim/compose.yaml", "--env-file", "/opt/cybersim/deployment.env",
+                       "--env-file", f"/opt/cybersim/releases/{args.commit}/release.env",
+                       "run", "--rm", "--no-deps", "-T", "backend", "node", "-", config["database_host"]]
+            input_script = (Path(__file__).resolve().parent / "probe-runtime-db.cjs").read_text()
+        else:
+            command += [args.commit]
     node = config.get("managed_node_id", "")
     if not re.fullmatch(r"mi-[a-f0-9]{17}", node):
         raise SystemExit("Use session.py discover to prepare verified SSM management metadata first.")
@@ -79,15 +87,16 @@ def main():
     options = session.ssh_options(args.known_hosts)
     host = f"ubuntu@{node}"
 
-    def ssh(tokens):
-        subprocess.run(["ssh", *options, host, shlex.join(tokens)], check=True, env=session.aws_env())
+    def ssh(tokens, script=None):
+        subprocess.run(["ssh", *options, host, shlex.join(tokens)], check=True,
+                       input=script, text=True, env=session.aws_env())
 
     try:
         if uploads:
             ssh(["mkdir", "-m", "0700", incoming])
         for source, name in uploads:
             subprocess.run(["scp", *options, str(source.resolve()), f"{host}:{incoming}/{name}"], check=True, env=session.aws_env())
-        ssh(command)
+        ssh(command, input_script)
     finally:
         if uploads:
             # Only the unique directory just created by this invocation is

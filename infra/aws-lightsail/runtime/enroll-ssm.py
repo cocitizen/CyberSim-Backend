@@ -45,9 +45,12 @@ def verified_installer(directory):
 
 def register(code, activation_id, directory):
     installer = verified_installer(directory)
+    # Omitting -version reuses an installed agent (including Ubuntu's Snap).
+    # AWS defaults to stable only when no agent is installed. Forcing stable
+    # can request a downgrade from the image's newer, already installed agent.
     result = subprocess.run(
         [str(installer), "-register", "-activation-code", code,
-         "-activation-id", activation_id, "-region", REGION, "-version", "stable"],
+         "-activation-id", activation_id, "-region", REGION],
         capture_output=True, text=True,
     )
     # Installer output can include supplied arguments. Never echo it on failure.

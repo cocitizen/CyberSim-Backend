@@ -1,469 +1,746 @@
-# Lightsail trial operator guide
+# Lightsail trial deployment runbook
 
-**Status:** the owner provisioned the original eleven trial resources and
-selected Session Manager for administration. Its implementation and reviewed
-migration plan are prepared; no new IAM role, activation, managed node or
-application release has been created by the agent. The owner runs Terraform
-applies personally. Start with the [Session Manager procedure](aws-lightsail-session-manager.md).
-Production changes remain outside trial approval.
+**Current state (2026-11-19):** the isolated trial runs the Backend and Caddy on
+Lightsail, private test PostgreSQL on RDS, and the UI on its separate manual-release
+Amplify app. Public API health, frontend page/bundle delivery and HTTPS pass.
+The owner reports the custom frontend working. Full game/reconnect/load/recovery
+acceptance remains pending. This is an implemented **trial** runbook, not a claim
+that production migration or fresh-host recovery is proven.
 
-## Layout and boundaries
+- Frontend: `https://lightsail.cybersim.app` (default Amplify URL also works).
+- API: `https://api-lightsail.cybersim.app`.
+- All Terraform applies, remote commands and file transfers are **owner-operated**.
+  Agent work is local implementation, verification and reviewable plans.
+- Production EB, production frontend/DNS/RDS and shared resources are unchanged.
+  [Migration phases 4–6](plans/lightsail-migration.md#phase-4--prepare-production-without-moving-traffic)
+  require separate approvals. Do not run test commands against production.
 
-| Path | Purpose |
+## Map and operating assumptions
+
+| Location | Authority |
 | --- | --- |
-| [`../infra/aws-lightsail/test/`](../infra/aws-lightsail/test/main.tf) | Independent local Terraform state for fourteen trial resources (including the three proposed SSM IAM resources): Lightsail key/host/firewall/static IP/attachment, private test RDS/subnet group/security group/ingress, Amplify app/branch. |
-| [`../infra/aws-lightsail/peering/`](../infra/aws-lightsail/peering/README.md) | Separately approved regional peering procedure, outside disposable Terraform state; provider 5.100.0 does not model this Lightsail operation. |
-| [`../infra/aws-lightsail/runtime/`](../infra/aws-lightsail/runtime/compose.yaml) | Versioned bootstrap, Compose/Caddy, guarded host release/enrollment tools, secret-file validation, and trial database role SQL. |
-| [`../scripts/lightsail/`](../scripts/lightsail/release.py) | Inventory/build/plan tools, guarded SSM enrollment/discovery/trust helpers, and tunneled release client. |
-| [`../tests/lightsail/`](../tests/lightsail/verify-local.py) | Disposable local TLS/Compose checks, safety tests, and synthetic-fixture preparation; excluded from the application image. |
-| `CyberSim-UI/scripts/lightsail-frontend.py` | Build a pinned static trial frontend, then explicitly upload only to the separate trial Amplify app after approval. |
-| [`../infra/aws-elasticbeanstalk/`](../infra/aws-elasticbeanstalk/README.md) | Preserved retired EB experiment. Never reuse its private state, variables, or saved plans here. Working production EB is separate. |
+| [`../infra/aws-lightsail/test/`](../infra/aws-lightsail/test/main.tf) | Independent trial Terraform root; fourteen managed resources, including dedicated SSM role/policies. |
+| [`../infra/aws-lightsail/peering/`](../infra/aws-lightsail/peering/README.md) | Separately reviewed regional peering; shared and outside disposable state. |
+| [`../infra/aws-lightsail/runtime/`](../infra/aws-lightsail/runtime/compose.yaml) | Host bootstrap, Compose/Caddy, release/enrollment tools, secret validation and test-role SQL. |
+| [`../scripts/lightsail/`](../scripts/lightsail/release.py) | Local operator tools; actions default to dry run unless `--execute` is supplied. |
+| [`../tests/lightsail/`](../tests/lightsail/README.md) | Offline guards and disposable synthetic integration checks. |
+| [SSM guide](aws-lightsail-session-manager.md) | Enrollment, identity/host-key verification, access closure and troubleshooting. |
+| [UI deployment guide](../../CyberSim-UI/docs/aws-amplify-deployment.md#isolated-lightsail-trial) | Manual trial frontend deployment and custom-domain setup. |
+| [Migration plan](plans/lightsail-migration.md) | Acceptance criteria, production proposals, approvals and remaining work. |
 
-The production API, frontend configuration, RDS, and existing shared network
-resources remain outside the new Terraform state. There is no production root
-or production-capable release command yet; production preparation follows trial
-acceptance and approval B. Cross-repository work uses local branch
-`codex/lightsail-deployment` in Backend and UI; no pushes or PRs have been made.
+Target account is `592016371171`, region `us-east-1`, default VPC `vpc-a4de9ade`.
+Use one Ubuntu 24.04 **amd64**, 2 GB Lightsail instance: expected load is usually
+one active game and at most twelve devices. Caddy handles HTTPS and proxies HTTP
+and Socket.IO to the single backend. Compose supplies restart policies, health
+checks, read-only/non-root application runtime and bounded logs. PostgreSQL stays
+private through Lightsail/default-VPC peering; test DB ingress is only the current
+host's private `/32`, updated by Terraform on replacement.
 
-## Verified baseline and cost
+Preserve [`../infra/aws-elasticbeanstalk/`](../infra/aws-elasticbeanstalk/README.md)
+and its existing private state. That retired IaC experiment does not manage the
+working production EB environment. Never reuse its backend, variables or plans.
+There is no production Lightsail root or production-capable release command yet.
+Companion local branches are `codex/lightsail-deployment` in Backend and UI; no
+pushes/PRs have been made.
 
-Read-only AWS control-plane inspection refreshed on 2026-11-09 confirmed the expected
-account/region and default VPC, private PostgreSQL 17.9 RDS on `db.t4g.micro`,
-and Ready/Green working production EB on release `cybersim-2026-06-17v1`.
-The older `cybersim-backend-clean` environment also exists and is outside this
-work. No production database connection or migration inspection was performed.
-That inventory found peering disabled. On 2026-11-13, post-apply inspection
-confirmed peering enabled, test RDS available/private/encrypted, and ingress
-limited to the trial host's private `/32`. Working production EB remains
-Ready/Green on the same release. No production database connection was made.
+## Private storage and prerequisites
 
-The refreshed authenticated saved plan on 2026-11-09 reports **11 creates,
-0 changes, 0 destroys**, using the owner's approved existing RSA-2048 public key
-and current administrator IPv4 `/32`. `inspect-plan.py` checked the complete
-expected resource set and create-only scope. Additional inspection confirmed
-the public key matches, SSH is limited to that `/32`, no browser-SSH aliases or
-IPv6 rules exist, and the separate RDS is private/encrypted with AWS-managed
-owner credentials. Its ingress derives from the new host's private IP only.
-Terraform format/validate passed. The owner subsequently applied this plan.
+Use the operator's existing AWS CLI login, Session Manager plugin, SSH key/agent,
+Terraform 1.6–1.x, Python 3, and repository-specific Node/dependency installations.
+Backend uses its `.nvmrc`/Node 26; the UI retains its own baseline. Docker is needed
+locally only to build/verify Backend artifacts, not to run the operator helpers.
+The existing approved public key is a Terraform input; its private key stays in
+the existing operator key setup.
 
-The completed initial plan is `terraform/tfplan-2026-11-09` under the private operator root below;
-its SHA-256 is
-`45ca8b53fd611a91848cee8ed47d68d163c05e4052e5dac2981c310a3cd57c6e`.
-Access variables, plan output, and a sanitized summary are retained alongside
-it. Earlier placeholder-access plans are historical examples only. Recheck
-administrator IP and AWS state before execution; changed inputs/source or
-material cloud drift require a fresh reviewed plan.
-Do not reuse this initial-create plan after provisioning.
+On the **Mac**, from Backend:
 
-| New trial item | Estimated monthly base, USD |
-| --- | ---: |
-| Lightsail `small_3_0`: 2 GB RAM, 2 vCPUs, 60 GB, IPv4 | 12.00 |
-| Temporary RDS `db.t4g.micro`, Single-AZ: $0.016/hour × 730 hours | 11.68 |
-| 20 GB RDS gp3 storage: $0.115/GB-month | 2.30 |
-| One RDS-managed master secret | 0.40 |
-| **Core trial estimate** | **26.38** |
+```bash
+cd /Users/cdoten/dev/CyberSim-Backend
+umask 077
+export CYBERSIM_PRIVATE_ROOT="$HOME/.local/share/cybersim/lightsail/test"
+mkdir -p -m 0700 "$CYBERSIM_PRIVATE_ROOT/terraform" "$CYBERSIM_PRIVATE_ROOT/access" "$CYBERSIM_PRIVATE_ROOT/secrets" "$CYBERSIM_PRIVATE_ROOT/releases/backend" "$CYBERSIM_PRIVATE_ROOT/releases/frontend"
+aws sts get-caller-identity --region us-east-1 --query Account --output text
+```
 
-The bundle and RDS rates were checked through AWS metadata/Pricing API on
-2026-11-04; the secret rate is from [AWS Secrets Manager pricing](https://aws.amazon.com/secrets-manager/pricing/).
-This excludes SSM session/command usage, Amplify hosting/storage/transfer, secret API calls, backup/snapshot
-overages, any cross-AZ/network charges, taxes, and the unchanged production bill.
-Trial RDS is a temporary extra. An attached static IP adds no separate Lightsail
-charge; this root creates no host snapshots, ALB, NAT gateway, registry, or paid
-monitoring agent. Verify billing after a short live trial rather than assuming
-free-tier eligibility. Future production compute starts at $12/month while
-existing production RDS/Amplify remain; savings require eventual EB/ALB cleanup.
-
-## Private operator storage
-
-Use `$HOME/.local/share/cybersim/lightsail/test` for new trial operator files,
-outside all source checkouts. Set `CYBERSIM_PRIVATE_ROOT` to that absolute path
-in each operator shell. This is the working-file convention; it does not create
-the directory, move existing files, or configure a backup automatically.
-The trial directories and approved `terraform/trial.tfvars` were created on
-2026-11-06 with restrictive permissions. After verifying no trial state or
-backend metadata existed, the root was initialized to the absolute private
-state path; no state migration or EB file changes were needed. Planning does
-not mean any resources have been provisioned.
+Expect `592016371171`. `umask 077` restricts newly created files/directories; it
+does not repair existing permissions. Keep directories 0700 and files 0600.
+Set these shell variables again in each new Terminal; they are not stored by the
+helpers. If login fails, use [local AWS login recovery](aws-lightsail-session-manager.md#troubleshooting-without-weakening-access)
+before changing host/IAM/network settings.
 
 ```text
 test/
-  terraform/    terraform.tfstate and backups, trial.tfvars, saved plans
-  access/       verified known_hosts and deployment.json
-  secrets/      runtime.env and temporary migration.env
-  releases/     backend/<commit>/ and frontend/<commit>/ archives/manifests
+  terraform/  terraform.tfstate, backups, trial.tfvars, reviewed saved plans
+  access/     deployment.json, management.json, known_hosts
+  secrets/    runtime.env, temporary migration.env; activation only during enrollment
+  releases/   backend/<full-commit>/ and frontend/<full-commit>/ manifests/archives
 ```
 
-Create private directories with mode 0700 and files with mode 0600, using
-`umask 077`. Keep the private SSH key in the operator's existing key/agent setup.
-No static IAM user access keys belong in this tree or on the host. SSM's managed
-node identity is root-owned and separate from application credentials. Temporary local
-test artifacts may use `/private/tmp`; retain actual rollback releases in this
-private tree. Choose fresh release output directories for each build.
+State/plans, secrets, access metadata and deployment archives stay outside Git.
+Do not shell-source env files or print their contents. Use existing encrypted
+storage/backup: FileVault and inclusion of this directory in the owner's device
+backup were checked; backup-destination encryption and restore access remain to
+verify. Another folder on the same disk is not recovery. Keep recovery details
+private. No new backup platform is required.
 
-Checksum-verified clean artifacts were retained here on 2026-11-06:
-Backend `releases/backend/5e5eed7eafc8cbceead5391a6e2df7c4fc01df7c/`
-(image `sha256:9fd8bee17b8b185b93be5f9c12d09692c2331984b7ef1e60375dcd0616e7664b`)
-and UI `releases/frontend/35c7ab73214432fe89a9cf14a11cd3d2d062657e/`.
-Their manifests record archive checksums. Later source commits changed
-documentation only; these are the previously validated code artifacts, not new
-builds or deployments. This local retention is not an off-host backup.
+## Fresh install sequence
 
-Before provisioning, confirm this location is on encrypted local storage and
-choose an existing encrypted, recoverable backup destination. Preserve state
-and its backup after each approved Terraform change, plus access metadata,
-necessary recovery secrets, and retained release artifacts. Verify recovery
-access; another directory on the same disk is not a recovery backup. Plans and
-state may contain sensitive metadata even without explicit secret values.
-Record backup location/recovery instructions privately, never in Git. No new
-backup service or automatic upload is configured by this workflow.
+This sequence is for a **new, approved isolated trial**. For the existing trial,
+use its existing state and start at the applicable maintenance step. Never create
+a second state for resources that already exist. Historical saved plans (initial
+provisioning, IP repairs, SSM migration and console closure) are completed or
+superseded evidence; **do not reapply them**.
 
-On 2026-11-09 the owner confirmed an existing device backup routine. FileVault
-is enabled and `tmutil isexcluded` reports the private directory is included.
-Backup-destination encryption and restore access have not been independently
-verified; retain that recovery check. No additional backup service is proposed.
+### 1. Review state, peering, variables and a new plan
 
-The preserved EB state/private files remain in their existing location. Do not
-move them or migrate any state as part of this trial's first initialization.
+Inspect the current account/resources and default-VPC routes. Regional Lightsail
+peering was enabled and verified in this trial. Run `aws lightsail is-vpc-peered
+--region us-east-1`; if already peered, preserve it. If absent, follow the
+[separate peering review](../infra/aws-lightsail/peering/README.md). Never enable,
+replace or remove shared networking as an incidental Terraform step.
 
-The local backend and initialization override use Terraform's
-[documented local-backend configuration](https://developer.hashicorp.com/terraform/language/backend/local).
+Only for a truly empty first initialization, configure this root's independent
+local state:
 
-## Local preparation and plan review
+```bash
+terraform -chdir=infra/aws-lightsail/test init -backend-config="path=$CYBERSIM_PRIVATE_ROOT/terraform/terraform.tfstate"
+```
 
-1. Refresh the production-dependency audit and review all source changes.
-   Choose the existing public key for SSH inside SSM and review temporary console enrollment. Private
-   keys stay with the operator/SSH agent and never enter Terraform.
-2. Initialize `infra/aws-lightsail/test/` with its committed provider lockfile
-   and local backend path in the private tree above. State is not kept inside
-   the checkout. Confirm that no trial state exists before first initialization;
-   if state already exists, stop and review its location and migration rather
-   than silently switching paths, using `-reconfigure`, or making a second state.
-   Do not commit or mix state/variables/plans with EB state.
-   If an established remote backend is adopted, migrate only this root's state
-   in an explicitly reviewed operation.
-3. Copy `terraform.tfvars.example` to the private `terraform/trial.tfvars` and
-   set the public key and the reviewed console-enrollment flag.
-   Plan the new root, then inspect its private JSON output. For example, from
-   Backend:
+If state/backend metadata already exists, inspect its location first. Do not use
+`-reconfigure`, migrate state, or change state paths merely to silence a prompt.
+Copy `infra/aws-lightsail/test/terraform.tfvars.example` privately to
+`terraform/trial.tfvars`, then edit it with the real **public** SSH key and:
 
-   ```bash
-   umask 077
-   export CYBERSIM_PRIVATE_ROOT="$HOME/.local/share/cybersim/lightsail/test"
-   mkdir -p -m 0700 "$CYBERSIM_PRIVATE_ROOT/terraform" "$CYBERSIM_PRIVATE_ROOT/access" "$CYBERSIM_PRIVATE_ROOT/secrets" "$CYBERSIM_PRIVATE_ROOT/releases/backend" "$CYBERSIM_PRIVATE_ROOT/releases/frontend"
-   terraform -chdir=infra/aws-lightsail/test init -backend-config="path=$CYBERSIM_PRIVATE_ROOT/terraform/terraform.tfstate"
-   terraform -chdir=infra/aws-lightsail/test fmt -check
-   terraform -chdir=infra/aws-lightsail/test validate
-   terraform -chdir=infra/aws-lightsail/test plan -var-file="$CYBERSIM_PRIVATE_ROOT/terraform/trial.tfvars" -out="$CYBERSIM_PRIVATE_ROOT/terraform/tfplan"
-   terraform -chdir=infra/aws-lightsail/test show -json "$CYBERSIM_PRIVATE_ROOT/terraform/tfplan" | python3 scripts/lightsail/inspect-plan.py -
-   ```
+```hcl
+host_generation        = "01" # a new installation; increment for a replacement
+ssm_console_enrollment = true # required for first browser-console enrollment
+```
 
-   Set a private shell umask before writing state/plans. The inspector is for the
-   initial create-only plan; later maintenance/replacement plans require their
-   own human review. Unknown new host/private IP and RDS endpoint values are
-   expected. Production/shared resource updates, deletes, or imports are not.
-4. Prepare clean Backend and UI artifacts locally after committing reviewed code:
+The source default is false; leaving it false on a fresh host prevents browser
+SSH enrollment. There are no public administrator-IP inputs. The temporary port
+22 rule allows only Lightsail's AWS-console source alias, not an arbitrary CIDR.
 
-   ```bash
-   python3 scripts/lightsail/build.py --output "$CYBERSIM_PRIVATE_ROOT/releases/backend/FULL_BACKEND_COMMIT"
-   ```
+```bash
+terraform -chdir=infra/aws-lightsail/test fmt -check
+terraform -chdir=infra/aws-lightsail/test validate
+terraform -chdir=infra/aws-lightsail/test plan -var-file="$CYBERSIM_PRIVATE_ROOT/terraform/trial.tfvars" -out="$CYBERSIM_PRIVATE_ROOT/terraform/create.plan"
+terraform -chdir=infra/aws-lightsail/test show -json "$CYBERSIM_PRIVATE_ROOT/terraform/create.plan" | python3 -B scripts/lightsail/inspect-plan.py -
+terraform -chdir=infra/aws-lightsail/test show "$CYBERSIM_PRIVATE_ROOT/terraform/create.plan"
+```
 
-   From UI, with existing dependencies installed:
+A fresh initial plan now has **fourteen creates**, zero changes/deletes/imports;
+the earlier eleven-resource plan predates SSM. The inspector verifies initial
+resource addresses/create-only scope, not every setting. Also inspect public
+ports, private/encrypted RDS, current-host-only ingress, tags, no secret values
+in user data, dedicated SSM role, and standalone manual Amplify app. Unknown new
+private IP/endpoint values are expected. Production/shared changes are not.
+Review actual pricing, trial lifetime, data scope, artifacts and recovery before
+[approval A: isolated trial](plans/lightsail-migration.md#boundaries-and-approval-points).
+This approval covers only the named test resources and test data. Do not use this initial-plan inspector for maintenance/replacement.
 
-   ```bash
-   python3 scripts/lightsail-frontend.py build --output "$CYBERSIM_PRIVATE_ROOT/releases/frontend/FULL_UI_COMMIT"
-   ```
+### 2. Prepare pinned artifacts; owner provisions and exports metadata
 
-   Replace the commit placeholders with the reviewed full source revisions and
-   use fresh output directories. Set `CYBERSIM_PRIVATE_ROOT` in the UI shell too.
-   Backend builds use an allowlisted temporary
-   context, the actual `.dockerignore`, synthetic private-file canaries, layer
-   inspection, a pinned base digest, and a non-root check. Archives include an
-   image ID, checksum, architecture, and source revision. Dirty verification
-   artifacts made with `--allow-dirty-for-check` cannot be staged. The UI helper
-   builds a clean Git export without local `.env` files, reuses installed CRA,
-   and sets only the test API/scenario values. Neither helper uploads anything.
-5. Present the exact plan, artifacts, peering procedure, DNS changes, operator
-   access, cost/lifetime, audit disposition, and acceptance checks for approval A.
+Build from clean, committed, reviewed code. Building from uncommitted changes is
+not a deployable release: both helpers reject a dirty worktree. Git's staging
+area and the later `release.py stage` image-transfer action are separate steps.
 
-The isolated Amplify app uses manual static deployments rather than a Git
-connection. That avoids putting a Git token in Terraform or triggering a build
-on push. Its branch is `lightsail`, so the default Amplify URL and the proposed
-`lightsail.cybersim.app` both select the `lightsail` test scenario. This is a
-reversible trial choice; production Amplify remains unchanged.
-[AWS manual-deployment guidance](https://docs.aws.amazon.com/amplify/latest/userguide/manual-deploys.html)
+Before a new trial UI build, integrate current `origin/main` into the trial
+branch and resolve the documentation conflicts without losing completed items.
+Run the affected UI tests, lint and production build. The deployed UI revision
+`35c7ab7` predates the projector countdown/win/end-screen fixes and game-name/
+starting-condition error fixes. Those are application-version differences;
+do not count them as Lightsail defects during hosting acceptance. Rebuild and
+have the owner deploy the reviewed merged UI before formal acceptance.
+After reviewing/committing the intended source in both repositories, capture
+those full revisions in the Mac shell:
 
-## Local verification evidence (2026-11-05)
+```bash
+export BACKEND_COMMIT="$(git rev-parse HEAD)"
+export UI_COMMIT="$(git -C /Users/cdoten/dev/CyberSim-UI rev-parse HEAD)"
+```
 
-Backend implementation `056a3a6` and companion UI `35c7ab7` passed lint, the
-staged secret scan, 144 Backend tests, 26 UI tests, six Python guard tests,
-rendered bootstrap/release shell syntax, Python syntax, and changed Markdown
-links. Terraform validation and the refreshed authenticated example plan passed;
-the inspector confirmed exactly eleven creates and zero updates/deletes/imports.
+From the matching clean Backend checkout, use a fresh output directory:
 
-Clean-source artifacts are local only, in
-`/private/tmp/cybersim-lightsail-candidate` (backend archive/manifest) and
-`/private/tmp/cybersim-lightsail-frontend-candidate` (frontend archive/manifest).
-The backend image passed private-file canary checks across all image layers and
-a non-root check. The final image ran through the actual Compose/Caddy config
-against disposable synthetic TLS PostgreSQL: polling/WebSocket create, start,
-pause, and finish; restricted serving role; CORS and forwarded-header boundaries;
-disabled startup migrations; restart readiness; and credential-canary exclusion
-from proxy error logs all passed. Actual UI GameStore checks passed reconnect,
-room rejoin, snapshot refresh, subsequent updates, missing-game recovery, and a
-short twelve-client broadcast test. Owned disposable containers/volumes were
-removed. Existing local environment files and production data were not used.
+```bash
+python3 -B scripts/lightsail/build.py --output "$CYBERSIM_PRIVATE_ROOT/releases/backend/$BACKEND_COMMIT"
+```
 
-These are local integration checks, not live acceptance. ShellCheck was not
-available. AWS bootstrap, private peering/RDS access, public ACME, remote release
-and rollback, host replacement, Amplify browser workflows, sustained load, and
-the proposed observation period still require an approved deployment. The
-original seven production findings have since been resolved by the Knex
-upgrade described below. Temporary artifact paths are not
-durable backups; rebuild from the recorded implementation commits if needed.
+From the matching clean UI checkout, with existing UI dependencies:
 
-## Dependency upgrade evidence (2026-11-05)
+```bash
+python3 -B scripts/lightsail-frontend.py build --output "$CYBERSIM_PRIVATE_ROOT/releases/frontend/$UI_COMMIT"
+```
 
-The owner authorized testing Knex 0.21.21 to 3.3.0 and compatible dependency
-updates locally. Knex removes the obsolete CLI chain from production; Jest type
-definitions move to development-only dependencies. The production audit reports
-zero findings, with 157 production packages versus 306 before the change.
-Development-tool findings are separate and do not enter the production image;
-zero audit findings do not prove the absence of vulnerabilities.
-Selected compatible updates also move `pg` from 8.19.0 to 8.23.1 and patch the
-affected development dependency paths. The full audit falls from 40 to 31
-affected packages (four high, 21 moderate, six low, no critical); the remaining
-Jest/nodemon tooling work is tracked in the system backlog. No transitive major
-overrides or unrelated TypeScript/tooling majors are introduced.
+The helpers build the checkout's HEAD; a directory name does not select a commit.
+If reusing an existing retained release instead, set these variables to that
+artifact's reviewed manifest commits, not current HEAD.
+Verify each resulting manifest's commit/checksum matches the reviewed release.
+Retained matching artifacts can be reused without rebuilding/overwriting them.
+Backend builds use explicit runtime inputs, private-file canaries and layer
+inspection, a pinned base, non-root checks and `linux/amd64`. Dirty verification
+artifacts cannot be deployed. The UI build excludes local env files and embeds
+only public configuration: trial API and `lightsail` scenario. Neither build
+uploads anything.
 
-The full Backend suite (144 tests) and real Socket.IO/GameStore workflows passed
-on 3.3.0. The optional `--knex-baseline` rehearsal in
-[`tests/lightsail/verify-local.py`](../tests/lightsail/verify-local.py) also passed:
-the previously verified `056a3a6` image initialized the owned synthetic database
-with 0.21.21, then 3.3.0 preserved its migration history/content, found no pending
-migrations, and completed real scenario export/import. No application query or
-schema migration edits were required. This is not a production schema check or
-approval to release the change to EB.
+After approval, the **owner** applies the inspected plan and exports metadata
+from Backend:
 
-Final narrowed-lockfile validation passed 144 Backend tests, the 17 dedicated
-TLS/config/logging checks, real gameplay/reconnect/short twelve-client checks,
-the old-to-new database rehearsal, six Python guards, lint, and documentation
-checks. One earlier full run returned 404 instead of the expected 500 in a
-mocked import-error route test; the isolated 18-test route suite and a fresh
-full run passed without application changes. Its cause is unconfirmed and is
-tracked for development-test follow-up; no production request was involved.
+```bash
+terraform -chdir=infra/aws-lightsail/test apply "$CYBERSIM_PRIVATE_ROOT/terraform/create.plan"
+terraform -chdir=infra/aws-lightsail/test output -json deployment > "$CYBERSIM_PRIVATE_ROOT/access/deployment.json"
+export LIGHTSAIL_INSTANCE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["instance"])' "$CYBERSIM_PRIVATE_ROOT/access/deployment.json")"
+export TRIAL_DB_HOST="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["database_host"])' "$CYBERSIM_PRIVATE_ROOT/access/deployment.json")"
+```
 
-Clean-source candidate `f15eb349d4f5ff94d63f6553a106085b9e0d4ee2` is in
-`/private/tmp/cybersim-knex3-candidate` (archive and checksum/image-ID manifest).
-The non-root build and private-file canary/layer checks passed; the actual
-production install contains 157 dependencies and reports zero audit findings.
-An offline image inspection confirmed Knex 3.3.0/pg 8.23.1 and absence of all six
-legacy CLI-chain packages, Jest type definitions, and TypeScript. The clean
-candidate also passed real Compose/Caddy polling and WebSocket game operations,
-verified DB TLS, serving-role restrictions, CORS/forwarded-header checks,
-proxy-error credential redaction, and backend restart readiness. Disposable
-containers/volumes were removed. This artifact supersedes the earlier local
-backend candidate for trial preparation; no upload or deployment occurred.
+Those extracted names are public metadata, not secret values. Re-export them
+from fresh metadata after replacement. Preserve state/backups after each apply;
+review a fresh plan for unintended drift. DB endpoint/private IP/static IP/node
+IDs are discovered, never copied blindly from the old trial.
 
-## Backend runtime/tooling refresh (2026-11-06)
+### 3. Bootstrap, enroll SSM, verify the tunnel, close public SSH
 
-The [Backend refresh plan](plans/backend-dependency-refresh.md) records the
-owner-authorized current stable runtime/dev package update. New Backend commands
-and images use Node 26 LTS (`.nvmrc`, package engines, pinned 26.13.0 Docker base).
-Select the matching runtime in the Backend shell; the unchanged UI checkout
-retains its own Node baseline. No system/default runtime was changed by testing.
+Follow [SSM steps 1–4](aws-lightsail-session-manager.md#1-prepare-the-mac-and-the-new-host)
+in order. The stop points are:
 
-Express 5's JSON middleware replaces our direct body-parser dependency, and
-pino-http 11 replaces the deprecated Express Pino wrapper with the same minimal
-parent serializers. Tests now use current Jest/Supertest APIs. ESLint 10 flat
-configuration retains all 159 enabled baseline rules using maintained import
-tooling. The unused Jest lint plugin and its TypeScript compiler chain are
-removed; this JavaScript application does not need a compiler migration.
+1. New host bootstrap succeeds in the browser console.
+2. A fresh short-lived activation is consumed at hidden host prompts.
+3. Discovery verifies Online node identity; authenticated SSM collects its public
+   host key into private known-hosts; a native session opens.
+4. The pinned Backend archive stages successfully through SSH/SCP over SSM.
+5. Retire the activation; persist `ssm_console_enrollment=false`, inspect/apply a
+   fresh firewall-only plan, then repeat native access with port 22 absent.
+   Credential delivery in the next step verifies tunneled SSH/SCP after closure
+   without another large image upload.
 
-The full 144-test Backend suite, real Socket.IO/UI reconnect checks, synthetic
-old-Knex database compatibility, TLS/config/logging checks, Python guards, lint,
-rule-retention and dependency-tree checks passed under Node 26. `npm outdated`
-reports no outdated direct dependencies. Production dependencies fall to 148
-with zero production audit findings. The full audit retains 23 affected dev
-packages (20 moderate, three low; zero high/critical) in current lint/test/watch
-tooling; the refresh plan records the disposition limits and follow-up.
-Do not replace maintained tools with EOL versions suggested by automatic audit
-fixes or infer vulnerability-free status from a zero production count.
+Use **`access/management.json`** for subsequent Backend actions. Raw Terraform
+`deployment.json` is for enrollment/discovery and the frontend helper; it does
+not contain the verified managed-node ID. No automatic SSH-key acceptance.
 
-Clean implementation `5e5eed7` is verified in
-`/private/tmp/cybersim-backend-current-candidate`. The image/layer checks and
-actual Compose/Caddy REST, both Socket.IO transports, DB TLS/role restrictions,
-header/CORS boundaries, backend/proxy log canaries, and restart recovery passed;
-offline inspection confirmed the runtime versions and development-package
-exclusions. The [refresh plan](plans/backend-dependency-refresh.md#final-image-and-completion-evidence-2026-11-06)
-records its immutable identity and verification limits. The
-previous `f15eb34` image remains historical evidence; rebuild the current source
-for any newly approved trial release. No release has been uploaded or deployed.
+The current bootstrap creates `/run/sshd` before validating SSH and uses
+`reload-or-restart`; enrollment retains Ubuntu's installed agent rather than
+forcing a stable-channel downgrade. The [SSM troubleshooting table](aws-lightsail-session-manager.md#troubleshooting-without-weakening-access)
+records the old-image repairs. Do not repeat those repairs on a healthy host.
 
-## Administrative access: Session Manager selected
+### 4. Prepare and deliver test credentials
 
-The owner selected AWS Session Manager after evaluating changing VPN exits.
-Follow the [enrollment, verification and console-closure procedure](aws-lightsail-session-manager.md).
-It replaces source-IP-based administration with authenticated outbound
-management. Releases retain strict SSH key/host verification inside the SSM
-tunnel. The node role cannot read application parameters or secrets.
+Two roles, two files, **one app password used twice**:
 
-The earlier `access-repair-2026-11-13` and `access-repair-2026-11-13-r2` plans
-are superseded; do not apply them. Their local bootstrap repair exposed the
-coupling between public IP rules and host replacement. Current code removes
-public administrator CIDRs entirely. The initial post-provisioning plan had
-zero drift; later SSM changes are deliberately unapplied. RDS, Amplify and the
-static IP remain retained by the SSM migration plan.
+| Identity/file | Purpose |
+| --- | --- |
+| `cybersim_owner` / `secrets/migration.env` | Current RDS-managed owner password; migrations, role grants and fixture load only. |
+| `cybersim_app` / `secrets/runtime.env` | Separate serving password plus generated `IMPORT_PASSWORD`; no schema creation or migration-history writes. |
 
-## First provisioning history and subsequent database setup
+Privately retrieve the current **test** RDS owner password from RDS →
+`cybersim-lightsail-test` → Configuration → managed secret in Secrets Manager.
+Never paste it into commands/chat or a URL on the command line. It can rotate.
+Choose a new unique app password of at least 24 characters in the existing
+password manager. Then run on the Mac:
 
-Approval A covers the isolated trial. The owner completed initial provisioning
-and personally executes every Terraform apply. The old initial-create and
-IP-repair plans are historical; do not reapply them. Complete the current
-Session Manager migration and verify native access, host trust and tunneled
-staging, then close browser enrollment access before delivering app secrets.
-The remaining application/database sequence is:
+```bash
+python3 -B scripts/lightsail/prepare-secrets.py --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --output-dir "$CYBERSIM_PRIVATE_ROOT/secrets" --execute
+python3 -B scripts/lightsail/prepare-secrets.py --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --output-dir "$CYBERSIM_PRIVATE_ROOT/secrets" --check-owner --execute
+```
 
+Hidden prompts ask for current owner password, new app password and app
+confirmation. The helper URL-encodes passwords, generates the import/admin
+secret and creates new 0600 files exclusively. It does **not** create PostgreSQL
+roles or set their passwords. `--check-owner` verifies exact trial identity and
+compares the file with the RDS secret at `AWSCURRENT`; expect `YES`. It displays
+no values and makes no DB connection. If `NO`, stop and use the credential
+recovery section, not another migration attempt. Do not shell-source env files,
+add shell quotes, or hand-build a URL with an unescaped password.
 
-1. Confirm account/region and that shared Lightsail peering remains enabled.
-   Inspect private routes; never tie shared peering removal to trial destruction.
-2. Inspect generation `02` bootstrap, Online managed-node identity, restricted
-   firewall and the absence of public port 22 after enrollment closure. Public
-   backend/database ports remain unpublished; IPv6 remains disabled.
-3. Use the verified `access/management.json` and SSM-collected `access/known_hosts`
-   from the Session Manager procedure. Raw Terraform `deployment` output is the
-   input for enrollment/discovery, not a complete release-client configuration.
-   No automatic host-key acceptance is permitted.
+Stage is already complete from the SSM tunnel check. Deliver both files:
 
-4. Prepare two local mode-0600, single-line env files outside the checkout.
-   Do not shell-source them, shell-quote values, or paste real values into chat,
-   command history, documentation, or reports. Percent-encode URL passwords.
+```bash
+python3 -B scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind runtime --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/runtime.env" --execute
+python3 -B scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind migration --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/migration.env" --execute
+```
 
-   Runtime file (dedicated app role):
+The host validates file ownership/mode, exact DB endpoint/database/role and
+allowed keys, then installs root-owned 0600 files. Delivery does not restart
+services. No secret-value Terraform data source, user data or application AWS
+credential is used. Docker/root administrators can still access runtime secrets;
+filesystem delivery is not protection against a compromised host root.
 
-   ```dotenv
-   DB_URL=postgres://cybersim_app:URL_ENCODED_PASSWORD@TEST_RDS_ENDPOINT:5432/cybersim_lightsail_test
-   IMPORT_PASSWORD=REPLACE_WITH_RANDOM_TRIAL_ADMIN_SECRET
-   ```
+### 5. Verify private TLS, migrate, and set the app-role password
 
-   Temporary migration file (RDS owner):
+On the Mac open `session.py connect` with management metadata. In that **host**
+shell read the bootstrapped expected endpoint (the Mac's shell variables are
+not forwarded), and compare it with fresh deployment metadata. It is not a credential:
 
-   ```dotenv
-   DB_URL=postgres://cybersim_owner:URL_ENCODED_CURRENT_OWNER_PASSWORD@TEST_RDS_ENDPOINT:5432/cybersim_lightsail_test
-   ```
+```bash
+export TRIAL_DB_HOST="$(sudo cat /opt/cybersim/expected-db-host)"
+sudo psql -X -W "host=$TRIAL_DB_HOST dbname=cybersim_lightsail_test user=cybersim_owner connect_timeout=10 sslmode=verify-full sslrootcert=/opt/cybersim/shared/rds-ca.pem" -v ON_ERROR_STOP=1 -P pager=off -c "BEGIN READ ONLY; SELECT current_database() AS database, current_user AS db_user, inet_server_addr() AS server_ip, ssl, version AS tls_version FROM pg_stat_ssl WHERE pid = pg_backend_pid(); COMMIT;"
+```
 
-   Retrieve the RDS-managed master secret only through the authenticated
-   operator's approved private process. No secret-value Terraform data source
-   or host application AWS credential is used. SSM has a separate managed-node
-   identity with no application-secret access. Master credentials may rotate;
-   retrieve the current value for later operations. Runtime role rotation and
-   secure off-host recovery copies are operator responsibilities.
-5. Stage the reviewed Backend artifact and deliver both secret files with
-   `release.py`. Every command defaults to a local summary; append `--execute`
-   only for the exact action covered by approval A. Common arguments are:
+Enter the current test owner password at the hidden prompt. Expect the test DB,
+`cybersim_owner`, private address, SSL true and TLS version. Keep `verify-full`:
+it validates both CA chain and hostname. Never substitute the production endpoint
+or weaken TLS to pass the check. Exit back to the **Mac**, then run:
 
-   ```bash
-   python3 scripts/lightsail/release.py stage --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --artifact "$CYBERSIM_PRIVATE_ROOT/releases/backend/FULL_BACKEND_COMMIT"
-   python3 scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind runtime --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/runtime.env"
-   python3 scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind migration --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/migration.env"
-   ```
+```bash
+python3 -B scripts/lightsail/release.py migrate --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --commit "$BACKEND_COMMIT" --execute
+```
 
-   Remote files are installed root-owned/0600. The host validates exact test DB
-   hostname, database, role, allowed keys, and permissions; it never executes
-   env-file content as shell code. Docker admin/root access still exposes runtime
-   secrets: this protects delivery and filesystem access, not against host-root
-   compromise. The migration file is optional for serving and may be removed
-   securely after database operations; deliver it again only when needed.
-6. Run `migrate` with the staged full source commit. It requires the known trial
-   database name and explicit test confirmation and never resets/seeds a DB.
-   Then create/grant the app role using `/opt/cybersim/test-role.sql` through
-   `sudo psql -X -W` on the host, supplying only host/database/username and
-   `sslmode=verify-full sslrootcert=/opt/cybersim/shared/rds-ca.pem` in connection
-   arguments. Passwords are entered at hidden prompts, including `\password`
-   for the app role. Use the same chosen app password in the runtime env file.
-7. Run `load-scenario` with that commit. It loads only the versioned synthetic
-   `lightsail@2026-11-04.1` fixture, whose manifest matches the migration level.
-   Reapply reviewed app-role grants if future migrations add tables. The serving
-   role has no migration-table writes or schema-creation privilege.
-8. Prepare the approved test API A record to the static IPv4 and Caddy's HTTPS
-   validation path. Prefer DNS-only for initial testing; review any Cloudflare
-   proxy/TLS changes separately. Production records are untouched. Deploy the
-   backend using `deploy --commit FULL_COMMIT` after prerequisites are ready.
-9. Upload the pinned frontend using UI's helper after approval:
+This explicitly targets the isolated DB; it never resets/seeds it. Startup has
+`MIGRATE_ON_START=false`. Next reopen an SSM host shell and run the versioned role
+script (read `TRIAL_DB_HOST` from `/opt/cybersim/expected-db-host` there again):
 
-   ```bash
-   python3 scripts/lightsail-frontend.py deploy --config "$CYBERSIM_PRIVATE_ROOT/access/deployment.json" --artifact "$CYBERSIM_PRIVATE_ROOT/releases/frontend/FULL_UI_COMMIT"
-   ```
+```bash
+export TRIAL_DB_HOST="$(sudo cat /opt/cybersim/expected-db-host)"
+sudo psql -X -W -1 -v ON_ERROR_STOP=1 "host=$TRIAL_DB_HOST dbname=cybersim_lightsail_test user=cybersim_owner connect_timeout=10 sslmode=verify-full sslrootcert=/opt/cybersim/shared/rds-ca.pem" -f /opt/cybersim/test-role.sql -c "SELECT name FROM knex_migrations ORDER BY id DESC LIMIT 1;"
+```
 
-   Append `--execute` only when approved. The helper verifies account, trial
-   app name/branch, API URL, and archive checksum; signed upload URLs never go
-   to stdout or a report. Check Amplify job status and use the default branch
-   URL initially. Any friendly-domain association should be scoped to the test
-   subdomain with its exact generated DNS-validation records reviewed; do not
-   alter the production app's apex/other subdomain mappings.
-10. Run and record the migration plan's live acceptance matrix. Public HTTPS,
-    real private RDS, Amplify/browser integration, load/soak, remote release
-    rollback, and complete host replacement remain unverified until this phase.
+The **first prompt** is the owner password. The later `cybersim_app` new-password
+and confirmation prompts must receive the **same app password already stored in
+runtime.env**. Do not generate another password at those prompts. Expected latest
+migration for the retained trial artifact is
+`20260615000000_recommendations_to_array.js`; recheck for future releases.
 
-## Releases, rollback, and recovery
+To avoid retyping/choosing the wrong value, leave the host waiting at its app
+new-password prompt. In a **second Mac Terminal**, run:
 
-Build new artifacts from clean reviewed commits, stage/check them first, then
-run the explicitly approved `deploy` action in a quiet maintenance window.
-Serving uses `MIGRATE_ON_START=false`; schema changes are separately reviewed
-operations with the owner role. `load-scenario` is also an explicit mutation,
-not a routine release step. Keep both current and previous compatible image
-archives/manifests; release commands do not run Terraform.
+```bash
+python3 -B scripts/lightsail/prepare-secrets.py --config "$HOME/.local/share/cybersim/lightsail/test/access/management.json" --output-dir "$HOME/.local/share/cybersim/lightsail/test/secrets" --copy-app-password --execute
+```
 
-The host tool changes only the backend container during routine releases and
-waits for readiness. Existing Caddy is left running. A failed new readiness
-check attempts the previously active image if available. `rollback` switches to
-the previous compatible release; neither path downgrades the database or
-restores old data. Secret rotation has a separate coordinated recovery procedure:
-an image rollback does not undo a changed database password or env file. Diagnose
-using exit codes, health, and bounded logs; do not dump container environments.
+This copies only the decoded saved app password into the Mac clipboard, without
+displaying it or changing files/AWS. Paste into both hidden psql prompts; do not
+copy another command between the two pastes. Replace the clipboard afterward
+with innocuous text through the operator's normal workflow. The role script
+runs transactionally and grants only serving privileges. `psql`'s `\password`
+avoids plaintext password commands in SQL/history.
 
-Docker restarts existing containers on reboot unless intentionally stopped.
-An unhealthy status alone does not restart a running process. During a DB
-outage, inspect network/peering/credentials/TLS before intentionally restarting
-the backend; avoid automatic restart storms. The client rejoin path must restore
-membership/snapshot before commands are enabled. Review the proposed outage and
-rejoin budgets in the migration plan; a short local check is not an SLA.
+Back on the **Mac**, prove credentials/TLS/privileges before starting the server:
 
-Bootstrap is repeatable for a new trial host; changes to bootstrap/runtime
-templates require reviewing a host-replacement plan, not a routine app release.
-Increment `host_generation` to get a distinct instance name. The trial replacement
-moves the static IP and may cause a longer maintenance outage while bootstrap,
-secrets, and releases are restored. It is not a zero-downtime replacement recipe.
-Verify the new private `/32`, app/CA configuration, synthetic DB access, and HTTPS;
-confirm the old `/32` is removed. The trial RDS is preserved.
+```bash
+python3 -B scripts/lightsail/release.py probe-db --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --commit "$BACKEND_COMMIT" --execute
+```
 
-For production, phase 4 must establish a staged replacement procedure that
-brings the new host up before moving the retained production IP/routing; do not
-reuse the disposable trial recipe as an unreviewed production failover plan.
-Recover Caddy's `/data` and `/config` volumes privately, or plan valid certificate
-re-issuance and its warmup/rate limits. Never casually delete these volumes.
-Keep secrets recoverable outside the host; application/game state lives in RDS.
+The probe streams local JavaScript into a temporary, pinned backend container:
+first direct `pg`, then the actual app Knex module. It uses read-only metadata
+transactions, checks matching connection inputs without displaying values, and
+asserts the exact current test endpoint/database/app role, verified TLS, no schema
+CREATE and no migration-history UPDATE. It starts no server, publishes no ports
+and runs no migrations. Do not deploy until both paths pass. The endpoint comes
+from verified management metadata, so a newly created test RDS is supported.
 
-Schedule OS/Docker/Caddy updates and any reboot outside games. Bootstrap disables
-automatic reboots, bounds Docker logs (10 MB × 3 per container) and host journal,
-and records installed package versions. Monitor Lightsail CPU/burst metrics,
-`docker stats`, disk, health, and connection behavior. Retain recovery artifacts
-before pruning old images. Refresh the public RDS CA bundle via the official
-HTTPS source and reviewed checksum; verification fails closed on missing/bad
-trust or hostname mismatch. Test CA refresh/replacement before production use.
+### 6. Load the synthetic fixture, set API DNS, start Backend/Caddy
+
+On the **Mac**:
+
+```bash
+python3 -B scripts/lightsail/release.py load-scenario --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --commit "$BACKEND_COMMIT" --execute
+```
+
+The helper deliberately loads only `lightsail@2026-11-04.1`; its manifest migration
+must match. No Airtable credential or production data is needed. Loading content
+is an explicit mutation, not a normal release step. Future migrations may need
+new app-role grants; use the [grants-only procedure](#refresh-app-role-grants)
+instead of repeating password setup.
+
+**After adding a migration:** the old fixture manifest will deliberately fail its
+migration-level check. Regenerate the synthetic fixture on an owned local test DB
+with `python3 tests/lightsail/verify-local.py --prepare-trial-scenario`, review the
+export/manifest and tests, then commit and build a new pinned image. The helper
+currently regenerates the same synthetic revision/tag; update its revision and
+the host loader tag together if introducing a new revision. Never edit only the
+manifest's migration name to bypass compatibility checks. Do not reset the hosted
+DB or reload a fixture into a scenario with active games. Broader scenario imports
+need a separately prepared workflow.
+
+Once migrations, role setup and fixture loading are finished, use
+[migration-credential cleanup](#remove-host-migration-credentials).
+
+Create/review only the test API DNS record in Cloudflare:
+
+| Type | Name | Target | Mode |
+| --- | --- | --- | --- |
+| A | `api-lightsail` | Current static IP from `access/deployment.json` | DNS only; TTL 300 |
+
+Verify public resolution before initial deployment; ports 80/443 must reach Caddy
+for ACME/HTTPS. Old NXDOMAIN answers can remain cached independently of the new
+record's TTL. Compare authoritative/public DNS and local resolution; do not edit
+a correct record repeatedly to defeat a local negative cache.
+
+```bash
+python3 -B scripts/lightsail/release.py deploy --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --commit "$BACKEND_COMMIT" --execute
+curl --fail --silent --show-error https://api-lightsail.cybersim.app/health
+```
+
+Deployment waits for database-backed backend readiness, then starts Caddy on the
+initial release. Host readiness alone does not prove public TLS; expect
+`{"status":"ok"}` from the verified HTTPS request. Do not use `curl -k`.
+Caddy retains certificates in Docker volumes; keep `/data` and `/config`.
+
+### 7. Deploy the frontend and its optional custom domain
+
+From the **UI repository** on the Mac, with the same private-root/UI-commit
+variables set:
+
+```bash
+python3 -B scripts/lightsail-frontend.py deploy --config "$CYBERSIM_PRIVATE_ROOT/access/deployment.json" --artifact "$CYBERSIM_PRIVATE_ROOT/releases/frontend/$UI_COMMIT" --execute
+```
+
+This checks trial account/app identity, branch/API/scenario and archive checksum,
+uploads the pinned ZIP and starts a deployment job. Signed upload URLs are never
+printed. Its success means **job started**, not completed; verify the job and
+browser result. Use `amplify_url` in fresh deployment metadata, not an old app ID.
+
+For `lightsail.cybersim.app`, follow the
+[UI custom-domain procedure](../../CyberSim-UI/docs/aws-amplify-deployment.md#trial-custom-domain).
+Register the hostname with the trial Amplify app first, map only `lightsail` to
+the trial branch, then add its generated routing/certificate CNAMEs to Cloudflare
+as DNS only. Never point the frontend at the Lightsail IP or alter production
+apex/`www` mappings. The trial configuration already allows both custom/default
+frontend origins. Public DNS/HTTPS can work while Amplify's verification status
+lags; check the actual records/site before changing anything.
+
+Both frontend names start with `lightsail`, so the existing hostname-driven
+scenario selector uses the fixture. Another scenario slug needs its own hostname
+mapped to this same branch and an explicit backend allowed origin; no separate
+frontend build/app or backend instance is inherently required. The current helper
+still loads only the pinned fixture; extending it is follow-up work.
+
+### 8. Record acceptance, not just page reachability
+
+Run the [phase 3 matrix](plans/lightsail-migration.md#phase-3--deploy-the-isolated-trial-and-prove-behavior):
+complete synthetic facilitator/player/projector game, refresh/sleep/network
+interruption and subsequent updates, both Socket.IO transports, twelve-client
+load, observation, deploy/rollback and restart/host recovery. Capture timing,
+resource metrics and errors without participant data. Recurring noticeable
+reconnects in normal games fail the trial even if reconnect logic hides them.
+Set a short review/cleanup date and inspect actual billing. Production remains
+separately gated.
+
+## Credential and readiness recovery
+
+Stop on failure; a secret upload does not restart a container, an image rollback
+does not restore passwords/schema, and repeating migrations does not fix auth.
+
+| Failure | Smallest appropriate action |
+| --- | --- |
+| Owner auth rejected / `--check-owner` says `NO` | Refresh only local migration.env from the verified test RDS current secret, re-upload that file, then retry the original operation. Do not reset the RDS owner password. |
+| App auth rejected (`28P01`) | Run `probe-db`. A direct-pg failure establishes credential rejection before Knex. Align the DB app password with the saved runtime value using the hidden psql/clipboard procedure above, then probe again. Do not generate a third password. |
+| Correct app password already set in PostgreSQL but local runtime file differs | Use `--update-app-password` at hidden prompts, re-upload runtime.env and probe. It preserves the import/admin secret and migration file. |
+| Existing container still has old settings | After file delivery/probe, run the reviewed pinned `deploy` to recreate the backend. Never dump `docker inspect` environment output to compare secrets. |
+| First deploy failed before active.env exists | `release.py status` needs active.env and may fail. Use bounded container state/log diagnostics below; no previous release exists for automatic rollback. |
+
+Owner-file recovery commands on the **Mac**:
+
+```bash
+python3 -B scripts/lightsail/prepare-secrets.py --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --output-dir "$CYBERSIM_PRIVATE_ROOT/secrets" --refresh-owner --execute
+python3 -B scripts/lightsail/release.py secrets --config "$CYBERSIM_PRIVATE_ROOT/access/management.json" --known-hosts "$CYBERSIM_PRIVATE_ROOT/access/known_hosts" --kind migration --secret-file "$CYBERSIM_PRIVATE_ROOT/secrets/migration.env" --execute
+```
+
+These replace only the existing validated migration file at 0600, using the
+verified test RDS `AWSCURRENT` secret. They do not change a DB password, runtime
+file, schema or services. For the alternative runtime synchronization, replace
+`--refresh-owner` with `--update-app-password` and deliver `--kind runtime` with
+`runtime.env`; this local helper makes no AWS/DB call and asks for the app password
+**already set** in PostgreSQL. No file update is a substitute for a successful probe.
+
+On the **host**, inspect bounded state and logs locally; redact before sharing:
+
+```bash
+sudo docker inspect --format 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' cybersim-backend-1
+sudo docker logs --tail 30 cybersim-backend-1
+```
+
+Credential preparation/check/refresh never prints secret values. Runtime secrets
+are root-only on the host and recoverable privately off-host. The migration file
+is optional for serving. Remove the host copy using the procedure below and
+deliver a current one again only when required. RDS owner rotation and
+app-role password rotation are distinct; coordinate file delivery and recreation.
+
+## Routine releases and maintenance
+
+Build a reviewed application artifact from a clean commit. Transfer it with
+`release.py stage`, check schema compatibility and run `probe-db`. The owner then
+runs `deploy` during a quiet maintenance window. Application releases do not
+require Terraform. Migrations and scenario loads are separate operations;
+serving keeps `MIGRATE_ON_START=false`.
+
+An ordinary application release replaces only the backend container. Caddy stays
+running. The host waits about 60 seconds for backend readiness; if that fails,
+it attempts the previous active image when one exists. Explicit `release.py
+rollback` selects that previous compatible image. Neither operation downgrades
+the schema, restores data or undoes a password change. Retain the current and
+previous artifacts and rehearse rollback before production adoption.
+
+### Remove host migration credentials
+
+After the last database operation, remove the host's owner-password file. This
+is an explicit owner action, not automatic cleanup after every migration (role
+setup and fixture loading may still need it). On the **Mac**, from Backend:
+
+```bash
+python3 -B scripts/lightsail/release.py remove-migration-secret --config "$HOME/.local/share/cybersim/lightsail/test/access/management.json" --known-hosts "$HOME/.local/share/cybersim/lightsail/test/access/known_hosts" --execute
+```
+
+The new action removes only `/opt/cybersim/shared/migration.env` and its possible
+`.next` copy. It leaves runtime.env, certificates, releases and containers alone,
+and is safe to repeat. It requires the updated host `release.sh`; source edits
+on the Mac do not install it on the existing server.
+
+For an existing host with the older release tool, the owner can instead open a
+verified SSM shell and run the exact fixed-path operation:
+
+```bash
+sudo rm -f -- /opt/cybersim/shared/migration.env /opt/cybersim/shared/migration.env.next
+sudo test ! -e /opt/cybersim/shared/migration.env
+sudo test ! -e /opt/cybersim/shared/migration.env.next
+```
+
+Do not delete the local recovery files or runtime.env. Deletion removes the live
+file paths; it is not a promise of forensic erasure from SSDs or prior snapshots.
+For future DB work, refresh the local owner file from AWSCURRENT, explicitly
+re-deliver it, perform the reviewed operation and remove the host copy again.
+
+### Refresh app-role grants
+
+New tables created by migrations may need serving grants. Initial role setup
+asks for a password; maintenance grants must not change it.
+
+The updated `test-role.sql` supports **`-v set_app_password=false`**. It requires
+an existing app role and skips the password prompt. In an owner **host** shell:
+
+```bash
+export TRIAL_DB_HOST="$(sudo cat /opt/cybersim/expected-db-host)"
+sudo grep -Fq '\if :set_app_password' /opt/cybersim/test-role.sql &&
+sudo psql -X -W -1 -v ON_ERROR_STOP=1 -v set_app_password=false "host=$TRIAL_DB_HOST dbname=cybersim_lightsail_test user=cybersim_owner connect_timeout=10 sslmode=verify-full sslrootcert=/opt/cybersim/shared/rds-ca.pem" -f /opt/cybersim/test-role.sql
+```
+
+Only the owner-login password should be requested. The preceding check stops an
+old script, which would ignore the flag and still prompt for a new app password.
+Existing hosts need an owner-installed reviewed SQL update first. Default mode
+still performs initial password setup. After granting, run the pinned `probe-db`
+from the Mac and remove host migration credentials if they were re-delivered.
+The new grants-only branch has not yet been exercised against PostgreSQL. Its
+optional local check is `python3 -B tests/lightsail/check-role-grants.py`; the
+current Mac has client-only libpq, not a server installation. No server was
+installed for this review. Rehearse it in an owned local test DB before hosted use.
+
+### OS and Docker updates
+
+Run updates between games. Package changes can restart Docker/SSM/SSH, so budget
+an interruption even when no reboot is requested. Keep the known working release
+and state/secret recovery copies before maintenance. In an owner **host** shell:
+
+```bash
+sudo apt-get update
+apt list --upgradable
+sudo apt-get -s upgrade
+```
+
+Review the proposed package changes, then apply them interactively:
+
+```bash
+sudo apt-get upgrade
+```
+
+This includes eligible Docker packages from the configured Docker repository.
+For a targeted Docker update instead of a general OS upgrade, inspect available
+versions first, then review the proposed install before accepting it:
+
+```bash
+apt-cache policy docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo apt-get install --only-upgrade docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+```
+
+Do not purge Docker, remove volumes or rerun bootstrap as an update procedure.
+Record resulting package versions with
+`dpkg-query -W docker-ce docker-compose-plugin`; this contains no application secrets.
+[Ubuntu security updates](https://ubuntu.com/security/cves/about) and
+[Docker's Ubuntu package instructions](https://docs.docker.com/engine/install/ubuntu/).
+
+If a console warning names a particular CVE/USN, inspect it with Ubuntu's Pro
+client before applying a targeted fix. Replace the value below with the actual
+identifier from that warning; do not invent a CVE or attach/enable a subscription
+just to make a generic login banner disappear:
+
+```bash
+ISSUE=REPLACE_WITH_CVE_OR_USN_FROM_WARNING
+sudo pro fix --dry-run "$ISSUE"
+```
+
+After reviewing the proposed fix and any service/subscription requirement, the
+owner may run `sudo pro fix "$ISSUE"`. A fix can still require reboot; a message
+about an available Pro service is not itself evidence of an unpatched deployed
+package. [Ubuntu's pro fix guide](https://ubuntu.com/pro-client/docs/en/docs/explanations/fix_scenarios/).
+
+### Reboot and verify recovery
+
+On the **host**, inspect the pending-reboot marker:
+
+```bash
+if test -e /var/run/reboot-required; then
+  cat /var/run/reboot-required
+  if test -e /var/run/reboot-required.pkgs; then cat /var/run/reboot-required.pkgs; fi
+fi
+```
+
+When the maintenance window is ready, run `sudo reboot`. Its SSM session will
+disconnect. Wait for the node to return Online. On the **Mac**, from Backend:
+
+```bash
+python3 -B scripts/lightsail/session.py status --config "$HOME/.local/share/cybersim/lightsail/test/access/management.json" --execute
+python3 -B scripts/lightsail/release.py status --config "$HOME/.local/share/cybersim/lightsail/test/access/management.json" --known-hosts "$HOME/.local/share/cybersim/lightsail/test/access/known_hosts" --execute
+curl --fail --silent --show-error https://api-lightsail.cybersim.app/health
+```
+
+Expect Online identity, healthy running containers and `{"status":"ok"}`. Then
+verify browser rejoin and a subsequent game update. Docker restores existing
+containers unless they were intentionally stopped. An unhealthy status by itself
+does not restart a running process; inspect bounded logs and DB/TLS/network state
+rather than repeatedly restarting the service.
+
+### Caddy image updates
+
+Caddy is a **digest-pinned container**, so APT does not update it. Review a new
+Caddy version/digest and record it in version-controlled Compose and bootstrap
+pre-pull configuration. Use the maintenance window; replacing Caddy interrupts
+HTTP/realtime connections. On the **host**, preserve the old configuration using
+a fresh backup name before editing only the Caddy image pin:
+
+```bash
+CADDY_BACKUP="/opt/cybersim/compose.yaml.$(date -u +%Y%m%dT%H%M%SZ).bak"
+sudo cp -a /opt/cybersim/compose.yaml "$CADDY_BACKUP"
+sudoedit /opt/cybersim/compose.yaml
+sudo docker compose --project-directory /opt/cybersim -f /opt/cybersim/compose.yaml --env-file /opt/cybersim/deployment.env --env-file /opt/cybersim/active.env config --quiet
+sudo docker compose --project-directory /opt/cybersim -f /opt/cybersim/compose.yaml --env-file /opt/cybersim/deployment.env --env-file /opt/cybersim/active.env pull caddy
+sudo docker compose --project-directory /opt/cybersim -f /opt/cybersim/compose.yaml --env-file /opt/cybersim/deployment.env --env-file /opt/cybersim/active.env up -d --no-deps caddy
+```
+
+Stop if any command fails. Keep the backup path in the maintenance record; its
+shell variable does not survive a new terminal. Check HTTPS and client reconnects
+as above. If necessary, restore that exact backup to compose.yaml and repeat
+`up -d --no-deps caddy`. Preserve the certificate/data volumes throughout; never
+use `down -v`. Reconcile the host file with the reviewed versioned pin afterward.
+
+### Logs, capacity and trust
+
+Inspect CPU and burst capacity in Lightsail metrics. Check memory/disk usage on
+the host and note any unexpected client disconnects. Docker logs are limited to
+10 MB × 3 files per container; the host journal is also bounded. Keep recovery
+images before pruning disk space. Refresh the RDS CA through its official HTTPS
+source and reviewed checksum, then test it; do not disable verification.
+
+### Host replacement
+
+Launch-time `user_data` is ignored for an existing instance; **source edits do
+not update a running host**. Increment `host_generation` intentionally to install
+new bootstrap/runtime files on a distinct host. This lifecycle is implemented;
+the completed firewall-only apply retained the repaired host. A targeted in-place
+repair also needs explicit review, verified transfer, syntax/permissions checks
+and an owner-run install. Terraform is not a configuration synchronization agent.
+
+For an approved trial replacement:
+
+1. Preserve current state/backups, recovery secrets, artifacts, metadata and any
+   required Caddy volumes privately. Do not copy the old SSM credential store.
+2. Increment host generation and set console enrollment true in private variables.
+   Review a fresh plan: host/public-ports/static-IP attachment replacement and
+   private `/32` ingress change are expected; RDS/data, Amplify, static-IP resource,
+   operator key, dedicated role and shared peering must be retained.
+3. Owner applies. Refresh deployment metadata and exported names. Preserve old
+   management metadata privately, then use a fresh management output path for
+   new activation/discovery/trust. Retain strict keys; the new node has a new ID/key.
+4. Repeat bootstrap, enrollment, tunneled stage, activation retirement and
+   firewall closure. Verify new `/32` ingress and removal of old `/32`.
+5. Re-deliver existing app credentials; do not regenerate them or rerun role setup
+   blindly against the retained DB. Refresh owner credentials only if DB operations
+   are needed. Probe, deploy the reviewed image and verify HTTPS/game recovery.
+   Do not reload fixtures into a DB containing an ongoing trial game.
+6. Reuse recovered Caddy volumes under a reviewed restore or allow certificate
+   reissuance/warmup within ACME rate limits. Review/deregister only the retired
+   managed node after the new host is verified.
+
+The trial apply moves the static IP before bootstrap/enrollment is complete; it
+is **not** a zero-downtime replacement recipe. Full replacement has not been
+rehearsed. Production phase 4 must design a staged replacement/recovery procedure
+and acceptable outage budget before
+[approval B: production preparation](plans/lightsail-migration.md#boundaries-and-approval-points).
+
+## Evidence, limitations and cost
+
+| Evidence | Result / limit |
+| --- | --- |
+| Local application preparation | Previously passed 144 Backend tests, 26 UI tests, lint/secret scan, clean image/frontend builds, real Compose/Caddy HTTP + polling/WebSocket flows, DB TLS rejection/role checks, real UI reconnect recovery and a short twelve-client check. These do not prove hosted load/soak behavior. |
+| Dependency update | [Backend refresh plan](plans/backend-dependency-refresh.md) records Knex 0.21→3.3 compatibility and Node/tooling refresh, package/audit evidence and remaining development-tool findings. Counts are dated evidence, not a current vulnerability guarantee. |
+| Operator/host tools | Offline Python guards exercise SSM identity/access, signature handling, private credential operations and the real staging shell with synthetic archives/fake Docker for both image-ID formats. No cloud resources are used. |
+| Infrastructure | Terraform format/validate and reviewed initial/SSM/firewall plans passed; owner applied. Initial post-provisioning plan had zero drift. Current state/metadata must be refreshed before another change. |
+| Live isolated trial | Owner verified bootstrap repair, SSM enrollment/trust/tunnel/closure, private RDS `verify-full` TLS 1.3, pinned migrations, restricted-role dual-path probe, synthetic load and backend/frontend deployment. Public health/page/bundle/custom-URL HTTPS checks passed. |
+| Still pending | Fresh cold-start from final source; complete browser game/transport/rejoin acceptance; two-hour load/48-hour observation; remote deployment/rollback; reboot/DB-outage/full-host replacement; backup restore and trial cleanup date. |
+
+Runbook consolidation/review checks (2026-11-19): 50 offline tests, Backend lint,
+JavaScript/Bash/Python syntax, Terraform format/validate, relative Markdown links
+and heading anchors, Bash-example parsing, and staged secret scans passed.
+A representative rendered launch is 12,579 bytes, below 16 KiB. ShellCheck is
+unavailable. No remote operation, application rebuild, cold-start exercise or
+full application test rerun was performed for this consolidation.
+
+The retained live trial artifacts are Backend `5e5eed7eafc8cbceead5391a6e2df7c4fc01df7c`
+and UI `35c7ab73214432fe89a9cf14a11cd3d2d062657e`. Later operator/host fixes are
+separate source changes; existing hosts received targeted owner repairs. New
+releases must be built from the newly reviewed committed source. Artifact
+manifests hold archive checksums; host release.env pins the actual validated image
+ID. Local retention is not a backup.
+
+Recorded base estimate (rates checked 2026-11-04; recheck before new provisioning):
+
+| Trial resource | USD/month |
+| --- | ---: |
+| Lightsail `small_3_0`: 2 GB, 2 vCPU, 60 GB, IPv4 | 12.00 |
+| Temporary private RDS `db.t4g.micro`, Single-AZ, 730 hours | 11.68 |
+| 20 GB RDS gp3 | 2.30 |
+| RDS-managed master secret | 0.40 |
+| **Base total** | **26.38** |
+
+SSM hybrid pricing was rechecked on 2026-11-19: $0.05/session plus $0.002/Run
+Command invocation. The former advanced-node hourly tier was removed in June
+2026; this account reports `standard`. There is no additional ~$5/node monthly
+advanced-tier line under the current model. See the [SSM cost check](aws-lightsail-session-manager.md#permissions-cost-replacement-and-evidence)
+for sources, dates and an example. These usage charges are outside the base total.
+
+The base estimate also excludes Amplify storage/transfer, secret API calls,
+backup/snapshot/network overages, tax and unchanged production costs.
+An attached static IP adds no separate Lightsail charge. No ALB, NAT gateway,
+registry or paid monitoring agent is created. Future production compute starts
+at $12/month while retaining existing RDS/Amplify; savings require eventual
+approved EB/ALB cleanup. Recheck actual billing during the trial.
 
 ## Teardown and production transition
 
-The test DB has Terraform `prevent_destroy`, AWS deletion protection, and a
-required final snapshot. Trial deletion needs its own reviewed code/setting
-changes and destroy plan; choose a unique final snapshot ID, decide retention,
-and inventory other consumers before touching anything shared. Stop costs from
-unattached IPs, snapshots, retained secrets, and test Amplify resources after
-cleanup. Do not disable regional peering or remove production/shared resources.
+Test RDS has Terraform `prevent_destroy`, AWS deletion protection and a required
+final snapshot. Cleanup requires reviewed setting/code changes and a destroy
+plan, a unique final snapshot ID, retention decisions and dependency inventory.
+Clean up only trial resources and retired managed nodes; preserve shared peering,
+working EB and production RDS. Check residual snapshot/secret/Amplify/static-IP
+costs after cleanup.
 
-Production preparation, migration compatibility, DNS/WebSocket cutover,
-rollback to EB, observation, and eventual EB/ALB cleanup are governed by
-[phases 4–6 of the migration plan](plans/lightsail-migration.md#phase-4--prepare-production-without-moving-traffic).
-They are not authorized by trial approval. Keep the public API name stable,
-avoid simultaneous writable backends during propagation, and retain current RDS
-data on rollback. Update system architecture/decisions only after the owner's
-production adoption decision.
+Production preparation, compatible migrations, DNS/Socket.IO cutover, rollback
+to EB, observation and eventual EB/ALB retirement remain governed by
+[phases 4–6](plans/lightsail-migration.md#phase-4--prepare-production-without-moving-traffic).
+Keep stable production API routing, plan DNS propagation/reconnects and retain
+compatible RDS data on rollback. Update accepted architecture/public claims only
+after the owner's production decision.
+
+## Source recovery and acceptance release
+
+Both trial branches currently exist only locally in Git. The owner's device
+backup may contain them, but off-device Git recovery has not been established.
+A reviewed local commit preserves the index in repository history; it does not
+create an independent copy. Owner-approved branch pushes would provide that copy
+without opening PRs or changing AWS. Do not include private state, credentials
+or release archives in those commits. Publishing branches is a separate action;
+this runbook review has not pushed or deployed anything.
+
+The next acceptance frontend must include the latest reviewed UI mainline fixes.
+Fetch `origin`, commit the reviewed branch work, merge/rebase current `origin/main`
+and resolve docs without reverting completed backlog items. Then run affected UI
+tests/lint/build and prepare a new pinned frontend artifact for owner deployment.
+The present `35c7ab7` trial image of the UI predates those fixes. Record the exact
+new manifest revision in acceptance evidence so an old application defect is not
+misclassified as a hosting defect.

@@ -1,74 +1,39 @@
-# Lightsail evaluation — local implementation
+# Lightsail isolated trial
 
-This directory contains the isolated test Terraform root and versioned runtime
-for a Lightsail evaluation alongside working production Beanstalk. The owner
-provisioned the eleven trial resources, verified on 2026-11-13. Application
-deployment awaits the prepared Session Manager migration/enrollment described in the operator guide.
-Never initialize it using the Beanstalk root's private files.
+This directory contains an independent Terraform root and versioned runtime for
+the running CyberSim trial alongside unchanged production Beanstalk. SSM access
+is enrolled and public SSH is closed; Backend/Caddy, private test RDS and the
+separate manual Amplify frontend are running. Full game/load/recovery acceptance
+remains pending; production adoption/cutover are unapproved.
 
-The draft [migration plan](../../docs/plans/lightsail-migration.md) covers the
-path from this preparation through isolated testing, production readiness,
-cutover/rollback, and eventual Beanstalk cleanup. It records proposed acceptance
-targets and the separate approvals required for live changes.
+Start with the [deployment runbook](../../docs/aws-lightsail-deployment.md#fresh-install-sequence)
+for a fresh host, and its [SSM companion](../../docs/aws-lightsail-session-manager.md)
+for enrollment/trust/tunneling/closure. The
+[migration plan](../../docs/plans/lightsail-migration.md) owns acceptance and
+production approval gates; the UI repository owns system decisions/backlog.
 
-Use the [trial operator guide](../../docs/aws-lightsail-deployment.md) for actual
-layout, local validation, state/secrets handling, artifact preparation, guarded
-release commands, host maintenance/replacement, and the current cost estimate.
-`test/` defines fourteen trial resources; three SSM IAM resources are proposed additions to the eleven already managed. Regional peering is a separately
-approved [CLI prerequisite](peering/README.md), outside disposable state.
+- `test/`: fourteen managed resources; account/region/test-target guards,
+  separate private local state, one 2 GB Ubuntu host/static IP/firewall, temporary
+  private RDS, isolated Amplify app/branch and dedicated SSM role/policies.
+- `runtime/`: bootstrap, Compose/Caddy, root-only release/enrollment tools,
+  secret validation and restricted app-role SQL. Increment `host_generation`
+  intentionally for new launch content; source edits do not update live files.
+- `peering/`: separately reviewed shared regional prerequisite, outside the
+  disposable state. Inspect existing peering; never undo it as trial cleanup.
+- `../../scripts/lightsail/`: operator tools; `../../tests/lightsail/`: local
+  synthetic verification, excluded from application images.
 
-## Owner-reviewed scope — 2026-11-04
+A fresh host needs `ssm_console_enrollment=true` temporarily for AWS-browser-only
+registration. Verify native sessions, SSM-collected SSH host key and tunneled
+staging, retire the activation, then inspect/apply firewall closure and persist
+false. Routine SSH/SCP runs inside SSM with strict keys, not through a changing
+VPN/public source-IP rule. No EC2 instance profile or static IAM user keys.
 
-- One modest Linux instance, Docker Compose, Caddy HTTPS, and the existing
-  backend with Socket.IO. Retain React hosting on Amplify and PostgreSQL on RDS.
-- A separate, temporary private RDS test instance with independent credentials
-  and synthetic data. Do not connect tests to production or change production
-  database configuration.
-- An isolated Amplify test frontend; the owner is comfortable creating a
-  separate Amplify app for the experiment, so that is the proposed setup.
-  App creation and deployment remain part of explicit live-trial approval.
-  The requested test hostname is
-  `lightsail.cybersim.app`; assign frontend and API hostnames explicitly before
-  preparing DNS changes. Production frontend settings remain unchanged.
-- Expected load is usually one active game with at most about twelve concurrent
-  devices. Brief deliberate maintenance interruptions may be acceptable;
-  recurring drops or noticeable reconnect delays during normal use are defects.
-- Include application preparation for explicit migrations and correct game
-  recovery after reconnect, with real restart/rejoin tests.
-- Preserve the retired Beanstalk IaC in `../aws-elasticbeanstalk/`, including
-  private state and variables. Lightsail must use independent private state.
+Keep state, plans, variables, secrets, access metadata and release archives in
+the external private operator tree. Never initialize with the preserved EB
+root's files or create a second state for existing resources. The retired EB
+IaC/private state remain in `../aws-elasticbeanstalk/`; working production EB is
+separate. App releases do not require Terraform applies.
 
-## Proposed implementation
-
-Start with a 2 GB Linux instance and build application images off-host. Keep
-application releases separate from Terraform applies. Use restricted SSH and
-operator delivery of secrets into a root-owned host file; do not give the host
-static IAM user access keys or put secrets in Terraform user data or images.
-SSM's scoped, root-owned managed-node identity is separate from application secrets.
-These implementation details remain proposals pending validation and review.
-
-Before preparing a plan, verify AWS identity, default-VPC peering and ownership,
-RDS connectivity requirements, state arrangement, current bundle pricing,
-operator SSH access, and separate test hostnames. Scope database ingress to the
-instance's private address and account for replacement. Preserve shared peering
-and all existing production resources.
-
-The owner approved the isolated live trial and reserves Terraform applies for
-personal execution. An initial post-apply plan matched AWS with zero drift;
-the owner subsequently selected Session Manager. The prepared migration adds a
-dedicated node role and replaces one trial host for secure enrollment. Routine
-SSH is tunneled through SSM; temporary console-only access is closed after
-verification. See [the SSM procedure](../../docs/aws-lightsail-session-manager.md)
-for exact scope and owner-run commands. Earlier IP-based plans are superseded.
-Track cross-repository status in
-`CyberSim-UI/docs/cybersim-backlog.md`; live acceptance remains pending.
-
-Local-only verification helpers live in `tests/lightsail/`; operator commands
-remain in `scripts/lightsail/`. New trial state, access metadata, secrets, and
-retained releases use the external private working directory documented in the
-operator guide. Pass its state path to the local backend during initialization;
-do not move the preserved EB files or silently switch an existing trial state.
-
-The agent must not execute Terraform apply. Production migration, cutover,
-cleanup, publication and external communications remain unauthorized. Isolated
-trial operations follow approval A and its target/security checks.
+The owner personally runs all applies and remote commands/transfers. No push,
+publication, production mutation or cleanup is authorized by this documentation.

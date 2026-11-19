@@ -91,7 +91,12 @@ resource "aws_lightsail_instance" "backend" {
     database_host = aws_db_instance.trial.address
     ca_sha256     = trimspace(file("${path.module}/../runtime/rds-ca.sha256"))
   }))}' | base64 -d | gzip -d > /root/cybersim-bootstrap.sh && bash /root/cybersim-bootstrap.sh"
-  lifecycle { create_before_destroy = true }
+  # Launch content is immutable. Bump host_generation to roll a new host;
+  # repairing the current host must not make firewall updates replace it.
+  lifecycle {
+    create_before_destroy = true
+    ignore_changes        = [user_data]
+  }
 }
 
 resource "aws_lightsail_instance_public_ports" "backend" {

@@ -46,6 +46,7 @@ eb-config-template-working-2026-03-23-smaller.json
 # Coding
 .claude
 .vscode
+__pycache__/
 
 
 # Terraform

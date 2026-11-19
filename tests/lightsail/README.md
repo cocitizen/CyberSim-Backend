@@ -50,3 +50,28 @@ private credential files, default dry runs, strict SSM tunnel targets, installer
 signature/failure handling, authenticated host-key collection and activation
 cleanup. These tests are synthetic; they do not enroll a node or prove a live
 session/file transfer.
+
+`test_image_staging.py` runs the actual staging shell against synthetic image
+archives and a fake Docker CLI, covering legacy config and containerd manifest
+IDs, digest/platform rejection, temporary-copy cleanup and fixed-path migration
+credential removal that preserves runtime credentials/certificates/releases. It does not start Docker.
+`test_prepare_secrets.py` uses synthetic passwords/mocked AWS and clipboard calls
+for private creation, comparison, atomic owner refresh and app-password alignment.
+`test_runtime_probe.py` runs Node with fake drivers to prove recreated test-RDS
+endpoints pass the metadata guard, mismatched/non-trial endpoints never connect,
+and authentication failures do not expose a synthetic secret canary. It makes no
+network/database connection. The offline suite requires Python 3, Node and Bash.
+
+Optional grants-only SQL integration check, when a **full PostgreSQL server**
+installation is already available locally (client-only libpq is insufficient):
+
+```bash
+python3 -B tests/lightsail/check-role-grants.py
+```
+
+It creates a private disposable cluster with a Unix socket and no TCP listener,
+checks password preservation, serving privileges, repeatability, wrong-database
+and missing-role rejection, then stops/removes that cluster. It never reads env
+files or selects an existing DB. This is separate from the offline unit suite.
+The current Mac has client tools only, so this integration check could not run;
+no server/dependency was installed for it.
