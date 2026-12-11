@@ -10,6 +10,8 @@ CyberSim-UI is the default home for system-wide and ambiguously owned project kn
 
 If only this repository is available, the same files are available in the `cocitizen/CyberSim-UI` repository. Component-specific Backend truth remains here: begin with `README.md`, then use the relevant document under `docs/`.
 
+This repository holds public, reusable knowledge: what another organization would need to understand, deploy and operate CyberSim (CyberSim-UI decision D-005). Working plans and records specific to one deployment are kept outside the public repositories; if your workspace includes them, follow their own instructions.
+
 ## Working conventions
 
 - Before starting: identify the intended result, affected repositories, relevant constraints, and verification method.
@@ -29,7 +31,12 @@ Conversations and assistant context are temporary workspaces. Before pausing or 
 - Intended or follow-up work: update `CyberSim-UI/docs/cybersim-backlog.md`.
 - Implementation and verification evidence: leave it in commits and the relevant pull request.
 
-Preserve conclusions, rationale, blockers, and next actions, not transcripts or routine intermediate reasoning. Verify remembered or assistant-supplied claims against repository or system evidence before making them authoritative.
+Keep working plans for substantial Backend work outside this repository. Record
+their durable outcomes here as code, migrations, tests and documentation, with
+decisions in `CyberSim-UI/docs/decisions.md` and follow-up work in its backlog.
+Small fixes do not require a plan.
+
+Preserve conclusions, rationale, blockers, and next actions, not transcripts or routine intermediate reasoning. Keep repository documentation focused on technical requirements, dated verification results and their limits. Omit personal circumstances, device inventories and conversational handoffs; retain necessary private execution records outside the repository. Verify remembered or assistant-supplied claims against repository or system evidence before making them authoritative.
 
 Agents may implement established direction and make reversible implementation choices. They may draft consequential decisions, changes to project direction, public claims, accepted risk, or release policy, but those require explicit human review before becoming accepted project state.
 
